@@ -1,27 +1,175 @@
-# NexusCore (harness)
+# NexusCore
 
-Rangka model + tool HTTP + Qdrant. Bukan repo MIDCSI. Staff RAG; tidak ada channel toko/WhatsApp.
+**Enterprise staff copilot with tool-calling RAG — not a chatbot wrapper.**
 
-Remote yang dituju: `git@github.com:Ham144/NexusCore.git` (push hanya jika diminta).
+NexusCore is the AI control plane for internal operations: Active Directory login, streaming agent turns, curated Knowledge rooms, and **safe HTTP tool calls** into existing business systems. It never owns ERP data. It never posts WhatsApp. It never bypasses the systems of record.
 
-## Isi yang ikut repo NexusCore
+Built for people who ship real internal AI — not demo notebooks.
 
-- `backend-nexuscore/` — FastAPI: login LDAP, sesi, Knowledge (Postgres `DATABASE_URL`), plus `/health`, `/v1/turn/stream`
-- `frontend-nexuscore/` — UI chat staf
-- `infra/qdrant/`
-- `scripts/start-qdrant.sh`, `scripts/deploy_ai.sh`, `scripts/check-ai.mjs`
-- `data/qdrant/` dan `backend-nexuscore/data/` tidak di-git
+---
 
-Pintu staf (login, sesi, Knowledge) hidup di pohon NexusCore. MIDCSI hanya dipanggil sebagai HTTP tool (`backend-midsci/tools/`).
+## Why this exists
 
-## Env dua host
+Most “company GPT” projects collapse into one of two traps:
 
-Hub (`backend-midsci/.env`): `AI_SERVICE_URL=http://AI_HOST:7080`, `QDRANT_URL=http://AI_HOST:6333`, `AI_SERVICE_KEY` (sama).
+1. **Dump everything into the prompt** — no tools, stale answers, hallucinated numbers.
+2. **Give the model raw database access** — impressive until something deletes a sales order.
 
-NexusCore (`backend-nexuscore/.env`): `JWT_SECRET`, `AD_HOST`, `AD_PORT`, `AD_DOMAIN`, `AD_SEARCH_BASE`, `LLM_*`, `AI_SERVICE_KEY`, `MIDCSI_BASE_URL=http://192.168.169.3:7047`, `PETTY_CASH_BASE_URL`, `QDRANT_URL=http://127.0.0.1:6333`. File ini milik NexusCore, bukan salinan hidup dari `.env` Hub.
+NexusCore chooses a third path:
 
-## Isolasi deploy
+> The LLM reasons. **HTTP tools act.** Systems of record stay authoritative.
 
-`scripts/deploy_ai.sh` rsync ke `AI_HOST:/home/ham/nexuscore`, `pm2` name `ai-service` saja. Tidak SSH `/home/ham/midcsi`, tidak `pm2 restart backend`.
+```text
+Staff UI ──► NexusCore (FastAPI)
+                │
+                ├─► LLM (OpenAI-compatible)     streaming tokens
+                ├─► Qdrant                      Knowledge retrieval
+                ├─► Postgres                    sessions + Knowledge metadata
+                └─► HTTP tools
+                      ├─ MIDCSI Hub  (NAV / SOAP / REST)
+                      └─ Petty Cash  (Nest)
+```
 
-`backend-midsci/deploy_backend.sh` hanya Node + konsol. Bukti: `bash scripts/assert-isolation.sh`.
+---
+
+## What recruiters (and reviewers) should notice
+
+| Capability | What it actually means |
+|---|---|
+| **Agentic tool loop** | Multi-step turns: retrieve → call tools → synthesize → stream. Not single-shot completion. |
+| **SSE streaming** | Token, tool, and done events over `/v1/turn/stream` and staff chat. |
+| **Registry-driven tools** | Apps/tools declared in JSON (`registry/catalog.json`), not hard-coded if-else sprawl. |
+| **Guardrails** | Capability answers, empty-tool handling, sales-order draft UX, anti markup leaks. |
+| **LDAP / AD auth** | Real enterprise identity — bind against Active Directory, JWT sessions in Postgres. |
+| **Deploy isolation** | AI host ≠ Hub host. Separate PM2 process, separate rsync, assert script to prove it. |
+| **RAG that stays honest** | Qdrant for Knowledge; stock/price/customer truth still comes from Hub tools. |
+
+---
+
+## Repository layout
+
+```text
+NexusCore/
+├── backend-nexuscore/     FastAPI agent runtime + staff door + Knowledge API
+├── frontend-nexuscore/    React staff console (Vite + Tailwind)
+├── infra/qdrant/          Docker Compose for vector store
+├── scripts/               deploy_ai · start-qdrant · health checks · isolation assert
+└── data/qdrant/           local storage (gitignored)
+```
+
+---
+
+## Architecture (short)
+
+### Backend (`backend-nexuscore`)
+
+- **FastAPI** orchestration: `run_turn` selects tools, calls the LLM, dispatches HTTP tools, streams results.
+- **Staff door**: LDAP login, org list, JWT sessions — owned here, not by the Hub.
+- **Knowledge**: Postgres metadata + Qdrant vectors (`hub_knowledge` collection).
+- **Tool client**: typed HTTP calls to enabled apps (`midcsi`, `petty-cash`, …).
+- **Deps probe**: `/v1/deps` reports which apps are wired vs registered-but-disabled.
+
+### Frontend (`frontend-nexuscore`)
+
+- React 19 + Vite + Zustand staff UI.
+- Chat with streaming replies, Knowledge base rooms, agent settings, sales-order draft confirmation (human still presses **Kirim** — Hub writes to NAV).
+
+### Hard boundaries
+
+- NexusCore **does not** import Hub routes or Hub Mongo.
+- MIDCSI is **one HTTP tool surface** (`MIDCSI_BASE_URL`).
+- Service auth uses `X-AI-Service-Key` — never shop Integration keys (`CSIOPEN_…`).
+
+---
+
+## Stack
+
+**Backend:** Python 3.10+ · FastAPI · httpx · ldap3 · psycopg · Qdrant Client · Pydantic Settings · Uvicorn  
+
+**Frontend:** React 19 · Vite 7 · Tailwind 4 · Zustand · pnpm  
+
+**Infra:** Qdrant · Postgres · PM2 (AI host) · rsync deploy  
+
+---
+
+## Quick start
+
+```bash
+git clone git@github.com:Ham144/NexusCore.git
+cd NexusCore
+
+# Vector store
+./scripts/start-qdrant.sh
+
+# Backend
+cd backend-nexuscore
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+cp .env.example .env   # fill JWT, AD, LLM, DATABASE_URL, tool base URLs
+npm run dev            # uvicorn :8000 --reload
+
+# Frontend (another terminal)
+cd ../frontend-nexuscore
+pnpm install
+pnpm dev               # :5173
+```
+
+### Core endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/auth/login/ldap` | AD bind → JWT session |
+| `POST` | `/api/v1/agent/chat` | Staff SSE chat |
+| `POST` | `/v1/turn/stream` | Low-level agent turn (SSE) |
+| `POST` | `/v1/retrieve` | Embed + Qdrant Knowledge search |
+| `GET` | `/v1/apps` | Tool catalog |
+| `GET` | `/v1/deps` | Wired apps / LLM / Qdrant probe |
+| `GET` | `/health` | Lightweight liveness for PM2 |
+
+---
+
+## Design principles
+
+1. **Tools over memory** — operational facts come from live APIs, not vibes.
+2. **Human confirmation for writes** — draft in chat; Hub endpoints perform the write.
+3. **Process isolation** — AI deploy never restarts the Hub Node process.
+4. **Least privilege between hosts** — Hub and NexusCore share a service key, not a database.
+5. **Catalog as code** — enabling an app is a registry + env change, not a rewrite.
+
+---
+
+## Deploy
+
+```bash
+AI_HOST=<ai-machine> ./scripts/deploy_ai.sh
+```
+
+Rsyncs to `$AI_HOST:/home/ham/nexuscore`, builds the UI, restarts **`ai-service` only**.
+
+Prove Hub isolation:
+
+```bash
+bash scripts/assert-isolation.sh
+```
+
+---
+
+## Environment (high level)
+
+See `backend-nexuscore/.env.example`.
+
+| Area | Variables |
+|---|---|
+| Service | `AI_SERVICE_KEY` |
+| LLM | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` |
+| Vectors | `QDRANT_URL`, `QDRANT_COLLECTION` |
+| Staff door | `DATABASE_URL`, `JWT_SECRET`, `AD_*` |
+| Tools | `MIDCSI_BASE_URL`, `PETTY_CASH_BASE_URL` |
+
+---
+
+## Status
+
+Active internal platform for CSI operations staff. Built to be extended — new tools are registry entries, not new frameworks.
+
+If you are hiring for **systems that glue LLMs to real ERP / finance / ops APIs without losing control**, this repo is the portfolio piece.

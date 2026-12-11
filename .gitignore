@@ -1,0 +1,29 @@
+# Secrets & local env
+.env
+.env.*
+!.env.example
+backend-nexuscore/.env
+backend-nexuscore/.env.*
+!backend-nexuscore/.env.example
+
+# Python
+backend-nexuscore/.venv/
+backend-nexuscore/**/__pycache__/
+backend-nexuscore/**/*.pyc
+backend-nexuscore/**/.pytest_cache/
+backend-nexuscore/**/*.egg-info/
+backend-nexuscore/data/
+
+# Frontend
+frontend-nexuscore/node_modules/
+frontend-nexuscore/dist/
+
+# Qdrant / runtime data
+data/qdrant/**
+!data/qdrant/.gitkeep
+
+# OS / editor
+.DS_Store
+*.log
+.idea/
+.vscode/

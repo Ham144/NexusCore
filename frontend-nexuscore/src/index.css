@@ -1,0 +1,63 @@
+@layer theme, base, legacy, components, utilities;
+
+@import "tailwindcss/theme" layer(theme);
+@import "tailwindcss/preflight" layer(base);
+@import "tailwindcss/utilities" layer(utilities);
+
+@theme {
+  --color-ink: #161b33;
+  --color-ink-soft: #3e4668;
+  --color-paper: #f4f6fb;
+  --color-paper-2: #e4e8f4;
+  --color-leaf: #2c398e;
+  --color-leaf-deep: #1c2770;
+  --color-accent: #d04445;
+  --font-sans: "DM Sans", system-ui, sans-serif;
+  --font-display: "Instrument Serif", Georgia, serif;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
+  background:
+    radial-gradient(circle at 12% 8%, rgba(44, 57, 142, 0.1), transparent 34%),
+    var(--color-paper);
+}
+
+button {
+  cursor: pointer;
+}
+
+@layer components {
+  .hub-kicker {
+    @apply m-0 text-xs font-bold tracking-widest text-ink-soft uppercase;
+  }
+  .hub-panel {
+    @apply rounded-2xl border border-leaf/15 bg-white/90 p-5 shadow-sm;
+  }
+  .hub-input {
+    @apply w-full rounded-lg border border-leaf/20 bg-white px-3 py-2 text-sm text-ink outline-none focus:border-leaf;
+  }
+  .hub-btn {
+    @apply rounded-lg bg-leaf px-3.5 py-2 text-sm font-medium text-paper hover:bg-leaf-deep disabled:opacity-50;
+  }
+  .hub-btn-ghost {
+    @apply rounded-lg border border-leaf/20 bg-transparent px-3.5 py-2 text-sm text-ink-soft hover:bg-leaf/10 disabled:opacity-50;
+  }
+  .hub-chip {
+    @apply inline-flex w-fit rounded-full border border-leaf/20 px-2 py-0.5 text-xs text-ink-soft;
+  }
+  .hub-chip-ok {
+    @apply border-leaf/30 bg-leaf/10 text-leaf-deep;
+  }
+  .hub-chip-bad {
+    @apply border-accent/30 bg-accent/10 text-accent;
+  }
+}

@@ -72,7 +72,7 @@ def _collapse(hits: list[dict], top_k: int) -> list[dict]:
 IMAGE_MD = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"([^\"]*)\")?\)")
 
 
-def markdown_images(text: str) -> list[dict]:
+def markdown_images(text: str, limit: int | None = 8) -> list[dict]:
     out = []
     seen: set[str] = set()
     for match in IMAGE_MD.finditer(text or ""):
@@ -81,7 +81,9 @@ def markdown_images(text: str) -> list[dict]:
             continue
         seen.add(url)
         out.append({"alt": (match.group(1) or "").strip(), "url": url})
-    return out[:8]
+        if limit is not None and len(out) >= limit:
+            break
+    return out
 
 
 def _payload_hit(payload: dict, score: float) -> dict:
@@ -102,6 +104,7 @@ def _payload_hit(payload: dict, score: float) -> dict:
         "appId": payload.get("appId") or "",
         "appTitle": payload.get("appTitle") or "",
         "images": images,
+        "sourceKind": payload.get("sourceKind") or "",
     }
 
 
@@ -184,17 +187,35 @@ def _stored_retrieve(
             appId=str(doc.get("appId") or ""),
             appTitle=str(doc.get("appTitle") or ""),
             images=markdown_images(str(doc.get("content") or "")),
+            sourceKind=str(doc.get("sourceKind") or ""),
         )
         for score, doc in scored[:top_k]
         if doc.get("slug")
     ]
-    return RetrieveResponse(
+    return _hydrate_tutorials(
+        RetrieveResponse(
+            query=q,
+            mode="text" if passages else "empty",
+            data=passages,
+            note="Cuplikan dari dokumen CSI WORK. Indeks vektor belum siap." if passages else "Tidak ada cuplikan.",
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        ),
+        exact=False,
         query=q,
-        mode="text" if passages else "empty",
-        data=passages,
-        note="Cuplikan dari dokumen NexusCore. Indeks vektor belum siap." if passages else "Tidak ada cuplikan.",
-        latency_ms=int((time.perf_counter() - started) * 1000),
     )
+
+
+def _active_room_ids() -> set[str]:
+    from app.knowledge_store import list_rooms
+
+    return {str(room.get("id") or "") for room in list_rooms() if room.get("id")}
+
+
+def _keep_active_room(app_id: str | None, allowed: set[str]) -> bool:
+    room_id = str(app_id or "").strip()
+    if not room_id:
+        return False
+    return room_id in allowed
 
 
 def retrieve(
@@ -205,10 +226,25 @@ def retrieve(
     app_id: str | None = None,
 ) -> RetrieveResponse:
     started = time.perf_counter()
+    allowed = _active_room_ids()
+    wanted = str(app_id or "").strip()
+    if wanted and wanted not in allowed:
+        return RetrieveResponse(
+            query=q,
+            mode="empty",
+            data=[],
+            note="Ruang tidak aktif atau sudah dihapus.",
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        )
     try:
-        return _indexed_retrieve(settings, q, top_k, visibility, app_id, started)
+        result = _indexed_retrieve(settings, q, top_k, visibility, app_id, started)
     except Exception:
-        return _stored_retrieve(q, top_k, visibility, app_id, started)
+        result = _stored_retrieve(q, top_k, visibility, app_id, started)
+    result.data = [row for row in result.data if _keep_active_room(row.app_id, allowed)]
+    if not result.data and result.mode != "empty":
+        result.mode = "empty"
+        result.note = "Tidak ada cuplikan."
+    return result
 
 
 def _indexed_retrieve(
@@ -282,6 +318,7 @@ def _indexed_retrieve(
             appId=row.get("appId") or "",
             appTitle=row.get("appTitle") or "",
             images=row.get("images") or [],
+            sourceKind=str(row.get("sourceKind") or ""),
         )
         for row in unique
         if row.get("slug")
@@ -296,10 +333,120 @@ def _indexed_retrieve(
     else:
         mode = "empty"
         note = "Tidak ada cuplikan."
-    return RetrieveResponse(
+    return _hydrate_tutorials(
+        RetrieveResponse(
+            query=q,
+            mode=mode,
+            data=passages,
+            note=note,
+            latency_ms=int((time.perf_counter() - started) * 1000),
+        ),
+        exact=bool(exact_hits),
         query=q,
-        mode=mode,
-        data=passages,
-        note=note,
-        latency_ms=int((time.perf_counter() - started) * 1000),
     )
+
+
+def _tutorial_images(doc: dict) -> list[dict]:
+    content_images = markdown_images(str(doc.get("content") or ""), limit=None)
+    if content_images:
+        return content_images
+    out = []
+    seen: set[str] = set()
+    for row in doc.get("pageImages") or []:
+        if not isinstance(row, dict):
+            continue
+        url = str(row.get("url") or "").strip()
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        page = row.get("page") or (len(out) + 1)
+        out.append({"alt": str(row.get("alt") or f"Halaman {page}"), "url": url})
+    return out
+
+
+def _close_scores(best: float, score: float) -> bool:
+    if best <= 0:
+        return score >= best
+    return score >= best * 0.72 or best - score <= 0.12
+
+
+def _doc_hay(doc: dict) -> str:
+    return f"{doc.get('title') or ''} {doc.get('summary') or ''} {doc.get('content') or ''}".lower()
+
+
+def _query_words(query: str) -> list[str]:
+    return [word for word in re.findall(r"[a-z0-9]{3,}", (query or "").lower())]
+
+
+def _distinctive_winner(query: str, winner: dict, others: list[dict]) -> bool:
+    words = _query_words(query)
+    if not words:
+        return False
+    win = _doc_hay(winner)
+    for other in others:
+        hay = _doc_hay(other)
+        if not any(word in win and word not in hay for word in words):
+            return False
+    return True
+
+
+def _hydrate_tutorials(result: RetrieveResponse, *, exact: bool, query: str = "") -> RetrieveResponse:
+    from app.knowledge_store import get_doc
+    from app.pdf_tutorial import is_pdf_tutorial
+
+    if exact or not result.data:
+        return result
+
+    ranked = sorted(result.data, key=lambda row: -float(row.score or 0))
+    top = ranked[0]
+    top_doc = get_doc(top.slug) or {}
+    top_is_tutorial = is_pdf_tutorial(top_doc) or str(top_doc.get("sourceKind") or top.source_kind or "") == "pdf-tutorial"
+    if not top_is_tutorial:
+        return result
+
+    tutorials: list[tuple[Passage, dict]] = []
+    seen: set[str] = set()
+    for row in ranked:
+        doc = get_doc(row.slug) or {}
+        kind = str(doc.get("sourceKind") or row.source_kind or "")
+        if is_pdf_tutorial(doc) or kind == "pdf-tutorial":
+            if row.slug in seen:
+                continue
+            seen.add(row.slug)
+            tutorials.append((row, doc or {"slug": row.slug, "title": row.title, "content": row.text, "pageImages": []}))
+
+    if not tutorials:
+        return result
+
+    tutorials.sort(key=lambda pair: -float(pair[0].score or 0))
+    best = float(tutorials[0][0].score or 0)
+    close = [pair for pair in tutorials if _close_scores(best, float(pair[0].score or 0))]
+    selected = close if len(close) >= 2 else tutorials[:1]
+    if len(selected) >= 2 and _distinctive_winner(query, selected[0][1], [pair[1] for pair in selected[1:]]):
+        selected = tutorials[:1]
+    hydrated: list[Passage] = []
+    for row, doc in selected:
+        images = _tutorial_images(doc)
+        hydrated.append(
+            Passage(
+                slug=row.slug,
+                title=str(doc.get("title") or row.title),
+                visibility=doc.get("visibility") or row.visibility,
+                score=row.score,
+                text=str(doc.get("content") or row.text),
+                appId=str(doc.get("appId") or row.app_id),
+                appTitle=str(doc.get("appTitle") or row.app_title),
+                images=images,
+                sourceKind="pdf-tutorial",
+            )
+        )
+    result.data = hydrated
+    if len(hydrated) == 1:
+        result.note = (
+            "Satu IK tutorial cocok. Tulis semua langkah berurutan dan sertakan setiap gambar halaman. Jangan merangkum."
+        )
+    else:
+        result.note = (
+            "Beberapa IK tutorial cocok. Jangan gabungkan prosedur. Sebutkan judul IK itu dan minta staf pilih."
+        )
+    return result

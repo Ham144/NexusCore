@@ -45,6 +45,7 @@ class Passage(BaseModel):
     app_id: str = Field(default="", alias="appId")
     app_title: str = Field(default="", alias="appTitle")
     images: list[PassageImage] = Field(default_factory=list)
+    source_kind: str = Field(default="", alias="sourceKind")
 
     model_config = {"populate_by_name": True}
 
@@ -58,7 +59,7 @@ class RetrieveResponse(BaseModel):
 
 
 class LlmOverride(BaseModel):
-    """Resolved per-turn LLM from Hub tenant. Empty fields fall back to .env."""
+    """Resolved per-turn LLM from NexusCore settings. Empty fields fall back to .env."""
 
     base_url: str | None = Field(default=None, alias="baseUrl")
     api_key: str | None = Field(default=None, alias="apiKey")
@@ -111,6 +112,8 @@ class TurnResult(BaseModel):
     appended: list[ChatMessage]
     tool_calls_used: list[ToolCallUsed]
     tokens_used: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
     handoff_requested: bool = False
     model: str = ""
     action: dict[str, Any] | None = None

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { hubApi } from "../api/hubApi";
+import { staffApi } from "../api/staffApi";
 import { isIT } from "../lib/isIT";
 import { navigate } from "../lib/router.jsx";
 import { useAuthStore } from "../store/authStore";
@@ -7,6 +7,53 @@ import { useAuthStore } from "../store/authStore";
 function openApp(url) {
   if (!url) return;
   window.open(url, "_blank", "noopener,noreferrer");
+}
+
+function statusLabel(status) {
+  if (status === "live") return "Terhubung";
+  if (status === "down") return "Down";
+  if (status === "catalog") return "Katalog";
+  return "";
+}
+
+function LinkChip({ tag, status }) {
+  const live = status === "live";
+  const down = status === "down";
+  const tone = live
+    ? "border-emerald-500 bg-emerald-100 text-emerald-800"
+    : down
+      ? "border-red-300 bg-red-100 text-red-800/80"
+      : "border-slate-300 bg-slate-100 text-slate-600";
+  const dot = live ? "bg-emerald-500" : down ? "bg-red-500/70" : "bg-slate-400";
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.68rem] font-bold tracking-wide ${tone}`}>
+      <span className={`h-2 w-2 rounded-full ${dot}`} />
+      {tag}
+      {status ? ` · ${statusLabel(status)}` : ""}
+    </span>
+  );
+}
+
+function capabilityStatuses(item) {
+  const out = [];
+  if ((item?.tags || []).includes("API") && item.api) out.push(item.api);
+  if ((item?.tags || []).includes("Form") && item.form) out.push(item.form);
+  return out;
+}
+
+function downAppTitles(items) {
+  return (items || [])
+    .filter((item) => capabilityStatuses(item).includes("down"))
+    .map((item) => item.title || item.id)
+    .filter(Boolean);
+}
+
+function rowTone(link, inactive) {
+  if (inactive) return "bg-slate-50 opacity-60";
+  const values = capabilityStatuses(link);
+  if (values.includes("down")) return "bg-red-50";
+  if (values.length > 0 && values.every((status) => status === "live")) return "bg-emerald-50/80";
+  return "bg-slate-50";
 }
 
 const lines = (value) =>
@@ -31,6 +78,7 @@ export default function DaftarRuangPage() {
   const user = useAuthStore((s) => s.user);
   const canEdit = isIT(user);
   const [apps, setApps] = useState([]);
+  const [links, setLinks] = useState({});
   const [q, setQ] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -43,10 +91,18 @@ export default function DaftarRuangPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await hubApi.listApps({ all: canEdit });
+      const [res, linkRes] = await Promise.all([
+        staffApi.listApps({ all: canEdit }),
+        staffApi.listLinks().catch(() => ({ data: { items: [] } })),
+      ]);
       setApps(res?.data || []);
+      const next = {};
+      for (const item of linkRes?.data?.items || []) {
+        if (item?.id) next[item.id] = item;
+      }
+      setLinks(next);
     } catch (err) {
-      setError(err.message || "Gagal memuat aplikasi");
+      setError(err.message || "Gagal memuat ruang");
     } finally {
       setLoading(false);
     }
@@ -106,18 +162,20 @@ export default function DaftarRuangPage() {
   const save = async (e) => {
     e.preventDefault();
     if (!canEdit) return;
-    if (!form.title.trim() || !form.url.trim()) {
-      setError("Title dan URL wajib");
+    if (!form.title.trim()) {
+      setError("Judul ruang wajib");
       return;
     }
     setSaving(true);
     setError("");
     try {
+      const url = form.url.trim();
       const body = {
         id: form.id.trim() || undefined,
         title: form.title.trim(),
         description: form.description.trim(),
-        url: form.url.trim(),
+        url,
+        kind: url ? "app" : "room",
         iconUrl: form.iconUrl.trim() || null,
         keywords: lines(form.keywords),
         limitations: lines(form.limitations),
@@ -126,12 +184,12 @@ export default function DaftarRuangPage() {
         active: Boolean(form.active),
       };
       if (editor === "new") {
-        await hubApi.createApp(body);
+        await staffApi.createApp(body);
       } else {
-        await hubApi.updateApp(editor, body);
+        await staffApi.updateApp(editor, body);
       }
       closeEditor();
-      setOkMsg("Aplikasi tersimpan");
+      setOkMsg("Ruang tersimpan");
       await load();
     } catch (err) {
       setError(err.message || "Gagal menyimpan");
@@ -142,10 +200,10 @@ export default function DaftarRuangPage() {
 
   const remove = async (app) => {
     if (!canEdit) return;
-    if (!window.confirm(`Hapus aplikasi “${app.title}”?`)) return;
+    if (!window.confirm(`Hapus ruang “${app.title}”?`)) return;
     try {
-      await hubApi.deleteApp(app.id);
-      setOkMsg("Aplikasi dihapus");
+      await staffApi.deleteApp(app.id);
+      setOkMsg("Ruang dihapus");
       if (editor === app.id) closeEditor();
       await load();
     } catch (err) {
@@ -158,15 +216,15 @@ export default function DaftarRuangPage() {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-ink">Daftar Ruang</h1>
-          <p className="text-sm text-ink-soft">Aplikasi yang bisa dibuka, plus ruang knowledge. Login aplikasi dilakukan di situs itu.</p>
+          <p className="text-sm text-ink-soft">Ruang Knowledge, plus aplikasi yang bisa dibuka. Login aplikasi dilakukan di situs itu.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <input
             className="h-9 w-56 rounded-lg border border-black/10 bg-white px-3 text-sm outline-none focus:border-leaf"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Cari aplikasi"
-            aria-label="Cari aplikasi"
+            placeholder="Cari ruang"
+            aria-label="Cari ruang"
           />
           {canEdit && (
             <button className="h-9 rounded-lg bg-leaf px-3 text-sm font-medium text-white" type="button" onClick={openNew}>
@@ -178,6 +236,13 @@ export default function DaftarRuangPage() {
 
       {error && <p className="mb-3 text-sm text-accent">{error}</p>}
       {okMsg && <p className="mb-3 text-sm text-leaf-deep">{okMsg}</p>}
+      {!loading ? (
+        downAppTitles(Object.values(links)).length ? (
+          <p className="mb-3 text-sm font-medium text-red-800">Down: {downAppTitles(Object.values(links)).join(", ")}</p>
+        ) : (
+          <p className="mb-3 text-sm text-emerald-800">Layanan aplikasi yang dicek sedang terhubung.</p>
+        )
+      ) : null}
 
       {loading ? (
         <p className="text-sm text-ink-soft">Memuat…</p>
@@ -185,24 +250,33 @@ export default function DaftarRuangPage() {
         <ul className="overflow-hidden rounded-xl border border-black/8 bg-white">
           {list.map((app) => {
             const letter = (app.title || "?").slice(0, 1).toUpperCase();
+            const link = links[app.id];
+            const inactive = app.active === false;
             return (
               <li
                 key={app.id}
-                className={`flex items-center gap-3 border-b border-black/6 px-3 py-2.5 last:border-0 ${app.active === false ? "opacity-50" : ""}`}
+                className={`flex flex-wrap items-center gap-3 border-b border-black/6 px-3 py-2.5 last:border-0 ${rowTone(link, inactive)}`}
               >
                 {app.iconUrl ? (
                   <img className="h-9 w-9 shrink-0 rounded-lg object-cover" src={app.iconUrl} alt="" />
                 ) : (
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-paper text-sm font-semibold text-leaf-deep">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-sm font-semibold text-leaf-deep">
                     {letter}
                   </span>
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium text-ink">
                     {app.title}
-                    {app.active === false ? <span className="ml-2 text-xs font-normal text-ink-soft">nonaktif</span> : null}
+                    {inactive ? <span className="ml-2 text-xs font-normal text-ink-soft">nonaktif</span> : null}
                   </p>
                   <p className="truncate text-xs text-ink-soft">{app.description || app.url}</p>
+                  {link ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {(link.tags || []).includes("RAG") ? <LinkChip tag="Knowledge" /> : null}
+                      {(link.tags || []).includes("API") ? <LinkChip tag="API" status={link.api} /> : null}
+                      {(link.tags || []).includes("Form") ? <LinkChip tag="Form" status={link.form} /> : null}
+                    </div>
+                  ) : null}
                 </div>
                 <button
                   type="button"
@@ -218,7 +292,7 @@ export default function DaftarRuangPage() {
                 )}
                 {canEdit && (
                   <button type="button" className="shrink-0 text-xs text-accent" onClick={() => remove(app)}>
-                    Hapus
+                    Hapus ruang
                   </button>
                 )}
                 {app.url ? (
@@ -246,7 +320,7 @@ export default function DaftarRuangPage() {
             aria-modal="true"
           >
             <h2 style={{ marginBottom: "0.35rem" }}>
-              {editor === "new" ? "Tambah aplikasi" : "Edit aplikasi"}
+              {editor === "new" ? "Tambah ruang" : "Edit ruang"}
             </h2>
             <form onSubmit={save}>
               {editor === "new" && (
@@ -275,7 +349,7 @@ export default function DaftarRuangPage() {
               <div className="field">
                 <label>Description</label>
                 <p className="field-hint">
-                  Kalimat yang agent ucapkan saat merekomendasikan aplikasi ini.
+                  Kalimat yang agent ucapkan saat merekomendasikan ruang atau aplikasi ini.
                 </p>
                 <textarea
                   rows={3}
@@ -286,14 +360,16 @@ export default function DaftarRuangPage() {
                 />
               </div>
               <div className="field">
-                <label>URL</label>
+                <label>URL (opsional)</label>
+                <p className="field-hint">
+                  Kosongkan untuk ruang Knowledge saja. Isi URL jika ruang ini juga aplikasi yang bisa dibuka.
+                </p>
                 <input
                   value={form.url}
                   onChange={(e) =>
                     setForm((s) => ({ ...s, url: e.target.value }))
                   }
                   placeholder="http://..."
-                  required
                 />
               </div>
               <div className="field">
@@ -376,7 +452,7 @@ export default function DaftarRuangPage() {
                     setForm((s) => ({ ...s, active: e.target.checked }))
                   }
                 />
-                Aktif (tampil di daftar publik)
+                Aktif (tampil di daftar ruang)
               </label>
               <div className="actions" style={{ marginTop: "1rem" }}>
                 <button className="btn" type="submit" disabled={saving}>

@@ -134,8 +134,13 @@ export function renderBlogContent(raw) {
 }
 
 export function formatDocDate(value) {
-  if (!value) return "";
-  return new Date(value).toLocaleDateString("id-ID", {
+  if (value == null || value === "") return "";
+  const numeric = typeof value === "number" ? value : Number(value);
+  const date = Number.isFinite(numeric)
+    ? new Date(numeric > 0 && numeric < 1e12 ? numeric * 1000 : numeric)
+    : new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("id-ID", {
     year: "numeric",
     month: "short",
     day: "numeric",

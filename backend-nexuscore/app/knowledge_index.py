@@ -29,7 +29,10 @@ def _chunks(text: str, size: int = 900) -> list[str]:
 def index_doc(settings: Settings, doc: dict) -> str | None:
     """Tulis cuplikan ke Qdrant. Gagal embedding tidak membatalkan simpan dokumen."""
     try:
-        chunks = _chunks(str(doc.get("content") or ""))
+        from app.pdf_tutorial import finder_text, is_pdf_tutorial
+
+        source = finder_text(doc) if is_pdf_tutorial(doc) else str(doc.get("content") or "")
+        chunks = _chunks(source)
         if not chunks:
             return None
         client = QdrantClient(url=settings.qdrant_url, prefer_grpc=False)
@@ -57,6 +60,7 @@ def index_doc(settings: Settings, doc: dict) -> str | None:
                         "text": text,
                         "appId": doc.get("appId") or "",
                         "appTitle": doc.get("appTitle") or "",
+                        "sourceKind": doc.get("sourceKind") or "",
                     },
                 )
             )

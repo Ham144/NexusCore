@@ -16,7 +16,12 @@ def test_catalog_enables_midcsi_and_petty_cash():
     assert "catur-pos" in ids
     assert "s-bit" in ids
     enabled = {app.id for app in enabled_apps()}
-    assert enabled == {"midcsi", "petty-cash", "csi-hub"}
+    assert "nexus-knowledge" in enabled
+    assert "midcsi" in enabled
+    assert "petty-cash" in enabled
+    assert "claim-service" in enabled
+    midcsi = next(app for app in all_apps() if app.id == "midcsi")
+    assert "center" not in midcsi.title.lower()
 
 
 def test_midcsi_search_products_is_http_path():
@@ -27,15 +32,52 @@ def test_midcsi_search_products_is_http_path():
     assert tool.kind == "http"
     assert tool.path.endswith("/search_products")
     assert get_tool("petty_cash_list") is None
-    hub_query = get_tool("hub_data_query")
+    hub_query = get_tool("midcsi_data_query")
     assert hub_query
     assert hub_query[0].id == "midcsi"
-    assert hub_query[1].path.endswith("/hub_data_query")
+    assert hub_query[1].path.endswith("/midcsi_data_query")
     assert hub_query[1].kind == "http"
+    catalog = get_tool("recommend_apps")
+    assert catalog
+    assert catalog[0].id == "nexus-knowledge"
+    assert catalog[1].kind == "catalog"
+    assert get_tool("hub_apps") is None
     knowledge = get_tool("search_knowledge")
     assert knowledge
-    assert knowledge[0].id == "csi-hub"
+    assert knowledge[0].id == "nexus-knowledge"
     assert knowledge[1].kind == "qdrant"
+
+
+def test_routing_descriptions_match_hub_catalog():
+    import re
+    from pathlib import Path
+
+    hub = Path("/home/ham/csi/midcsi_ecosystem_center/backend-midsci/tools/midcsi/catalog.js")
+    assert hub.is_file()
+    text = hub.read_text(encoding="utf-8")
+    staff = text.split("export const MIDCSI_TOOLS", 1)[1]
+    found = {}
+    pattern = re.compile(
+        r'name:\s*"([^"]+)"\s*,\s*(?:top_k:\s*[^,]+,\s*)?description:\s*\n\s*"([^"]*)"\s*,\s*kind:\s*"[^"]+"\s*,\s*internal:\s*"([^"]+)"',
+        re.S,
+    )
+    for name, description, internal in pattern.findall(staff):
+        if internal == name:
+            found[name] = description
+    load_catalog.cache_clear()
+    nexus = {}
+    for app in load_catalog().apps:
+        for tool in app.tools:
+            nexus[tool.name] = tool.description
+    shared = [
+        "search_products",
+        "product_detail",
+        "stock_by_location",
+        "customer_lookup",
+        "midcsi_data_query",
+    ]
+    for name in shared:
+        assert found[name] == nexus[name], name
 
 
 def test_petty_cash_tools_hit_nest_not_hub():
@@ -55,6 +97,44 @@ def test_petty_cash_tools_hit_nest_not_hub():
     assert resolve_base_url(app, settings) == "http://127.0.0.1:3001"
     fallback = resolve_base_url(app, Settings(petty_cash_base_url=""))
     assert fallback == "http://192.168.169.20"
+
+
+def test_claim_service_tools_hit_production_host():
+    pair = get_tool("claim_list")
+    assert pair
+    app, tool = pair
+    assert app.id == "claim-service"
+    assert app.enabled is True
+    assert tool.path == "/api/apps/claim-service/tools/claim_list"
+    assert get_tool("claim_status_summary")
+    settings = Settings(claim_service_base_url="http://192.168.169.26:8080")
+    assert resolve_base_url(app, settings) == "http://192.168.169.26:8080"
+    fallback = resolve_base_url(app, Settings(claim_service_base_url=""))
+    assert fallback == "http://192.168.169.26:8080"
+
+
+def test_http_apps_do_not_fall_back_to_midcsi():
+    load_catalog.cache_clear()
+    midcsi_only = Settings(
+        midcsi_base_url="http://midcsi.test:7047",
+        petty_cash_base_url="",
+        sbit_base_url="",
+        eform_base_url="",
+    )
+    for app in all_apps():
+        if app.id in {"midcsi", "nexus-knowledge"}:
+            continue
+        if not app.tools:
+            continue
+        url = resolve_base_url(app, midcsi_only)
+        assert "midcsi.test" not in url
+        if app.id == "s-bit":
+            assert app.base_url_env == "SBIT_BASE_URL"
+            assert url == "http://192.168.169.4:1990"
+    empty = Settings(midcsi_base_url="http://midcsi.test:7047", sbit_base_url="")
+    sbit = next(app for app in all_apps() if app.id == "s-bit")
+    bare = sbit.model_copy(update={"default_base_url": "", "base_url_env": "SBIT_BASE_URL"})
+    assert resolve_base_url(bare, empty) == ""
 
 
 def test_hub_midcsi_subset_keeps_petty_cash_tools():

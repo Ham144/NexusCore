@@ -1,24 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { agentJson, chatToken, clearChatToken } from "../api/agentApi";
 import { API_BASE, http } from "../api/http";
-import { hubApi } from "../api/hubApi";
+import { staffApi } from "../api/staffApi";
 import { SalesOrderDraft } from "../components/SalesOrderDraft.jsx";
+import { TaxSyncForm } from "../components/TaxSyncForm.jsx";
+import { RecapReady, UsageRecapForm } from "../components/UsageRecapForm.jsx";
 import { renderReply } from "../lib/renderReply.jsx";
 import { navigate } from "../lib/router.jsx";
+import { suggestionsFor } from "../lib/composerSuggestions";
 import { sourceApp, sourceLine } from "../lib/toolSources";
 import { useChatStore } from "../store/chatStore";
 import { useAuthStore } from "../store/authStore";
-
-const PROMPTS = [
-  "Cari produk kipas angin yang murah berkwalitas",
-  "Piutang customer",
-  "apa aplikasi pembuat SO",
-  "Customer dengan piutang terbesar",
-  "tolong cek invoice ini",
-  "mau mencatat barang masuk dari invoice RIL, pakai aplikasi apa",
-  "cara buat promo di app csi super pos",
-  "cara menggunakan stok opname gimana",
-];
 
 const TOOL_LABEL = {
   search_products: "Mencari produk",
@@ -27,8 +19,8 @@ const TOOL_LABEL = {
   customer_lookup: "Mencari customer",
   overdue_lookup: "Membaca piutang",
   sales_orders: "Membaca sales order",
-  hub_apps: "Mencari aplikasi dan panduan",
-  hub_data_query: "Membaca data Hub",
+  recommend_apps: "Mencari aplikasi internal",
+  midcsi_data_query: "Membaca salinan data MIDCSI",
   list_locations: "Membuka daftar lokasi",
   search_knowledge: "Membaca panduan internal",
   propose_sales_order: "Menyiapkan draf sales order",
@@ -38,6 +30,35 @@ const TOOL_LABEL = {
   petty_cash_analytics: "Membaca ringkasan kas kecil",
   petty_cash_categories: "Membaca kategori kas kecil",
   petty_cash_budget: "Membaca budget kas kecil",
+  sbit_visits: "Membaca kunjungan s-bit",
+  sbit_so_requests: "Membaca put order s-bit",
+  sbit_customer_lookup: "Mencari customer s-bit",
+  eform_my_tasks: "Membaca tugas e-form",
+  eform_instance_lookup: "Mencari pengajuan e-form",
+  eform_templates: "Membaca template e-form",
+  antrian_bookings: "Membaca booking antrian",
+  antrian_docks: "Membaca dock gudang",
+  antrian_warehouses: "Membaca gudang antrian",
+  invoice_csi_overview: "Membaca ringkasan invoice CSI",
+  invoice_csi_history: "Membaca history invoice CSI",
+  invoice_csi_documents: "Membaca dokumen invoice CSI",
+  invoice_csi_to_list: "Membaca transfer order CSI",
+  invoice_csi_do_list: "Membaca delivery order CSI",
+  invoice_csi_po_history: "Membaca PO history CSI",
+  invoice_ril_overview: "Membaca ringkasan invoice RIL",
+  invoice_ril_history: "Membaca history invoice RIL",
+  invoice_ril_documents: "Membaca dokumen invoice RIL",
+  invoice_ril_to_list: "Membaca transfer order RIL",
+  invoice_ril_do_list: "Membaca delivery order RIL",
+  invoice_ril_po_history: "Membaca PO history RIL",
+  opname_sessions: "Membaca sesi stok opname",
+  opname_selisih: "Membaca selisih stok opname",
+  opname_sku_status: "Membaca status SKU opname",
+  service_returns: "Membaca return service log",
+  service_overview: "Membaca overview service log",
+  service_customers: "Mencari customer service log",
+  claim_list: "Membaca daftar claim",
+  claim_status_summary: "Membaca ringkasan status claim",
 };
 
 function sourceAppId(row) {
@@ -90,7 +111,7 @@ function compactRoom(value) {
 
 function mentionAt(text, cursor) {
   const before = String(text || "").slice(0, Math.max(0, cursor));
-  const match = before.match(/(^|\s)@([A-Za-z0-9_-]*)$/);
+  const match = before.match(/(^|\s)\/([A-Za-z0-9_-]*)$/);
   if (!match) return null;
   return { start: match.index + match[1].length, query: match[2] };
 }
@@ -109,13 +130,70 @@ function greet(name) {
   return name ? `${hello}, ${name}` : hello;
 }
 
+function statusLabel(status) {
+  if (status === "live") return "Terhubung";
+  if (status === "down") return "Down";
+  if (status === "catalog") return "Katalog";
+  return "";
+}
+
+function mentionIdFromMessage(message, rooms) {
+  const ids = [...String(message || "").matchAll(/(?:^|\s)\/([A-Za-z0-9_-]+)/g)].map((row) => row[1]);
+  const active = new Set((rooms || []).filter((room) => room.active !== false && room.id).map((room) => room.id));
+  return ids.find((id) => active.has(id)) || "";
+}
+
+function LinkChip({ tag, status }) {
+  const live = status === "live";
+  const down = status === "down";
+  const tone = live
+    ? "border-emerald-500 bg-emerald-100 text-emerald-800"
+    : down
+      ? "border-red-300 bg-red-100 text-red-800/80"
+      : "border-slate-300 bg-slate-100 text-slate-600";
+  const dot = live ? "bg-emerald-500" : down ? "bg-red-500/70" : "bg-slate-400";
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[0.68rem] font-bold tracking-wide ${tone}`}>
+      <span className={`h-2 w-2 rounded-full ${dot}`} />
+      {tag}
+      {status ? ` · ${statusLabel(status)}` : ""}
+    </span>
+  );
+}
+
+function capabilityStatuses(item) {
+  const out = [];
+  if ((item?.tags || []).includes("API") && item.api) out.push(item.api);
+  if ((item?.tags || []).includes("Form") && item.form) out.push(item.form);
+  return out;
+}
+
+function downAppTitles(items) {
+  return (items || [])
+    .filter((item) => capabilityStatuses(item).includes("down"))
+    .map((item) => item.title || item.id)
+    .filter(Boolean);
+}
+
+function allCapabilitiesLive(item) {
+  const values = capabilityStatuses(item);
+  return values.length > 0 && values.every((status) => status === "live");
+}
+
+function cardTone(item) {
+  const values = capabilityStatuses(item);
+  if (values.includes("down")) return "border-red-300 bg-red-50";
+  if (allCapabilitiesLive(item)) return "border-emerald-300 bg-emerald-50/70";
+  return "border-slate-300 bg-slate-50";
+}
+
 function ToolSourcePanel({ rows, apps, live, onOpen }) {
   const [openAll, setOpenAll] = useState(false);
     const cards = listTools(rows).map((row) => {
     const knowledge = row.name === "search_knowledge";
     const app = sourceApp(apps, row.appId) || {
       id: row.appId,
-      title: row.appId || "Hub",
+      title: row.appId || "CSI BOT",
       url: "",
       iconUrl: null,
     };
@@ -279,6 +357,7 @@ export default function PlaygroundPage() {
   const activeId = useChatStore((state) => state.activeId);
   const nonce = useChatStore((state) => state.nonce);
   const [apps, setApps] = useState([]);
+  const [links, setLinks] = useState({ system: {}, local: [], items: [] });
   const [messages, setMessages] = useState([]);
   const [sessionId, setSessionId] = useState("");
   const [input, setInput] = useState("");
@@ -293,32 +372,100 @@ export default function PlaygroundPage() {
   const ignoreNext = useRef(false);
   const turnRef = useRef(0);
   const box = useRef(null);
+  const threadRef = useRef(null);
   const mentionListRef = useRef(null);
+  const stickBottom = useRef(true);
+  const holdScroll = useRef(false);
   const [mention, setMention] = useState(null);
   const [mentionIndex, setMentionIndex] = useState(0);
+  const [hintsOpen, setHintsOpen] = useState(true);
+  const [jumpLatest, setJumpLatest] = useState(false);
 
   const mentionHits = useMemo(
     () => (mention ? filterRooms(apps, mention.query) : []),
     [apps, mention],
   );
+  const composerHints = useMemo(() => suggestionsFor(apps, input, links), [apps, input, links]);
+  const composing = Boolean(input.trim());
+  const showComposerHints = !busy && !mention && composerHints.length > 0 && hintsOpen && !composing;
+  const showHintToggle = !busy && !mention && composerHints.length > 0 && !composing;
+
+  const nearBottom = (el) => el.scrollHeight - el.scrollTop - el.clientHeight <= 56;
+
+  const followThread = () => {
+    const el = threadRef.current;
+    if (!el || holdScroll.current || !stickBottom.current) return;
+    el.scrollTop = el.scrollHeight;
+    setJumpLatest(false);
+  };
+
+  const syncStick = () => {
+    const el = threadRef.current;
+    if (!el) return;
+    const atBottom = nearBottom(el);
+    stickBottom.current = atBottom;
+    setJumpLatest(!atBottom && messages.length > 0);
+  };
 
   useEffect(() => {
     const selected = mentionListRef.current?.querySelector('[aria-selected="true"]');
     selected?.scrollIntoView({ block: "nearest" });
   }, [mentionIndex, mentionHits]);
 
+  useLayoutEffect(() => {
+    followThread();
+  }, [messages, toolsUsed, busy, sessionId]);
+
+  useEffect(() => {
+    const release = () => {
+      if (!holdScroll.current) return;
+      holdScroll.current = false;
+      const el = threadRef.current;
+      if (!el) return;
+      const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 56;
+      stickBottom.current = atBottom;
+      setJumpLatest(!atBottom && el.scrollHeight > el.clientHeight + 8);
+      if (atBottom) el.scrollTop = el.scrollHeight;
+    };
+    window.addEventListener("pointerup", release);
+    window.addEventListener("pointercancel", release);
+    window.addEventListener("touchend", release);
+    return () => {
+      window.removeEventListener("pointerup", release);
+      window.removeEventListener("pointercancel", release);
+      window.removeEventListener("touchend", release);
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = threadRef.current;
+    if (!el || messages.length === 0) return undefined;
+    const ro = new ResizeObserver(() => followThread());
+    ro.observe(el);
+    const inner = el.firstElementChild;
+    if (inner) ro.observe(inner);
+    return () => ro.disconnect();
+  }, [messages.length, sessionId]);
+
   useEffect(() => {
     let cancel = false;
-    hubApi.listApps()
-      .catch(() => ({ data: [] }))
-      .then((appRes) => {
-        if (cancel) return;
-        setApps((appRes?.data || []).filter((app) => app.active !== false));
-      });
+    if (!user) {
+      setApps([]);
+      setLinks({ system: {}, local: [], items: [] });
+      return undefined;
+    }
+    Promise.all([
+      staffApi.listApps().catch(() => ({ data: [] })),
+      staffApi.listLinks().catch(() => ({ data: { system: {}, local: [], items: [] } })),
+    ]).then(([appRes, linkRes]) => {
+      if (cancel) return;
+      setApps((appRes?.data || []).filter((app) => app.active !== false));
+      setLinks(linkRes?.data || { system: {}, local: [], items: [] });
+    });
     return () => {
       cancel = true;
     };
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     if (!user) {
@@ -355,6 +502,12 @@ export default function PlaygroundPage() {
     abortRef.current?.abort();
     turnRef.current += 1;
     setBusy(false);
+    setInput("");
+    setHintsOpen(!activeId);
+    stickBottom.current = true;
+    holdScroll.current = false;
+    setJumpLatest(false);
+    if (box.current) box.current.style.height = "auto";
     if (!activeId) {
       setMessages([]);
       setSessionId("");
@@ -390,7 +543,11 @@ export default function PlaygroundPage() {
     }
     setError("");
     setBusy(true);
+    setHintsOpen(false);
     setInput("");
+    stickBottom.current = true;
+    holdScroll.current = false;
+    setJumpLatest(false);
     setToolsUsed([]);
     if (box.current) box.current.style.height = "auto";
     setMessages((rows) => [
@@ -416,6 +573,7 @@ export default function PlaygroundPage() {
           sessionId: sessionId || undefined,
           modelMode,
           stream: true,
+          knowledgeAppId: mentionIdFromMessage(message, apps) || undefined,
         }),
       });
       if (response.status === 401) {
@@ -434,6 +592,7 @@ export default function PlaygroundPage() {
             sessionId: sessionId || undefined,
             modelMode,
             stream: true,
+            knowledgeAppId: mentionIdFromMessage(message, apps) || undefined,
           }),
         });
       }
@@ -564,7 +723,7 @@ export default function PlaygroundPage() {
     const cursor = box.current?.selectionStart ?? input.length;
     const at = mention || mentionAt(input, cursor);
     if (!at) return;
-    const next = `${input.slice(0, at.start)}@${app.id} ${input.slice(cursor)}`;
+    const next = `${input.slice(0, at.start)}/${app.id} ${input.slice(cursor)}`;
     setInput(next);
     setMention(null);
     setMentionIndex(0);
@@ -583,73 +742,137 @@ export default function PlaygroundPage() {
   const name = user?.name || user?.username || "";
   const lastAssistant = messages.findLast((row) => row.role === "assistant");
   const sourceRows = busy ? toolsUsed : lastAssistant?.sources || [];
+  const showSources = busy || listTools(sourceRows).length > 0;
+  const chatFrame = showSources
+    ? "mx-auto flex w-full max-w-5xl gap-8"
+    : "mx-auto w-full max-w-3xl";
 
   const openApp = (url) => window.open(url, "_blank", "noopener,noreferrer");
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col">
-      <div className={`min-h-0 flex-1 overflow-y-auto${empty ? "" : " thread live"}`}>
+      <div
+        ref={threadRef}
+        className={`relative min-h-0 flex-1 overflow-y-auto${empty ? "" : " thread live"}`}
+        onScroll={syncStick}
+        onWheel={(event) => {
+          if (event.deltaY < 0) {
+            stickBottom.current = false;
+            setJumpLatest(messages.length > 0);
+          }
+        }}
+        onPointerDown={() => {
+          holdScroll.current = true;
+        }}
+        onTouchStart={() => {
+          holdScroll.current = true;
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowUp" || event.key === "PageUp" || event.key === "Home") {
+            stickBottom.current = false;
+            setJumpLatest(messages.length > 0);
+          }
+        }}
+      >
         {empty ? (
-          <div className="mx-auto flex w-full max-w-2xl flex-col px-6 py-10">
+          <div className="mx-auto flex w-full max-w-3xl flex-col px-6 py-10">
             <p className="m-0 text-xs font-bold tracking-[0.14em] text-leaf uppercase">
-              Copilot internal
+              CSI BOT · CSI WORK
             </p>
             <h1 className="mt-2 font-display text-3xl leading-tight text-ink">{greet(name)}</h1>
             <p className="mt-2 text-sm text-ink-soft">
-              Stok per lokasi, harga Web, customer toko, piutang, dan order terakhir.
+              Tanya aplikasi internal, Knowledge, lalu data baca dari tool yang aktif. Saran pertanyaan ada di kotak bawah, lengkap dengan aplikasi yang kena.
             </p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              {PROMPTS.slice(0, 6).map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  className="rounded-full border border-leaf/15 bg-white px-3 py-1.5 text-left text-sm text-ink hover:border-leaf/40"
-                  onClick={() => sendText(prompt)}
-                >
-                  {prompt}
-                </button>
-              ))}
-            </div>
-            {apps.length > 0 && (
+            {(links.items || []).length > 0 && (
               <div className="mt-8">
                 <div className="mb-2 flex items-baseline justify-between gap-3">
                   <h2 className="m-0 font-sans text-xs font-bold tracking-wide text-ink-soft uppercase">
-                    Aplikasi
+                    Supported tools
                   </h2>
                   <button type="button" className="text-sm text-leaf-deep underline" onClick={() => navigate("/daftar-ruang")}>
                     Daftar Ruang
                   </button>
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {apps.filter((app) => app.kind !== "room" && app.url).map((app) => (
-                    <button
-                      key={app.id}
-                      type="button"
-                      className="flex min-w-0 items-center gap-3 rounded-xl border border-leaf/15 bg-white px-3 py-2 text-left hover:border-leaf/35"
-                      onClick={() => openApp(app.url)}
-                    >
-                      <AppGlyph app={app} />
-                      <span className="min-w-0">
-                        <strong className="block truncate text-sm font-semibold">{app.title}</strong>
-                        <span className="block truncate text-xs text-ink-soft">{app.description || ""}</span>
-                      </span>
-                    </button>
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  <LinkChip tag="Qdrant" status={links.system?.qdrant} />
+                  <LinkChip tag="LLM" status={links.system?.llm} />
+                  {(links.local || []).map((row) => (
+                    <LinkChip key={row.id} tag={`${row.tag || "Lokal"} · ${row.title}`} status={row.status} />
                   ))}
+                </div>
+                <p className="mb-3 text-xs text-ink-soft">
+                  Qdrant dan LLM adalah inti CSI BOT. Kartu di bawah mengecek layanan aplikasi itu sendiri.
+                </p>
+                {downAppTitles(links.items).length ? (
+                  <p className="mb-3 text-xs font-medium text-red-800">
+                    Down: {downAppTitles(links.items).join(", ")}
+                  </p>
+                ) : (
+                  <p className="mb-3 text-xs text-emerald-800">Layanan aplikasi yang dicek sedang terhubung.</p>
+                )}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {(links.items || []).map((item) => {
+                    const openKnowledge = () => navigate(`/knowledge-base?app=${encodeURIComponent(item.id)}`);
+                    const insertMention = () => {
+                      setInput((current) => (current.trim() ? `${current.trim()} /${item.id} ` : `/${item.id} `));
+                      requestAnimationFrame(() => box.current?.focus());
+                    };
+                    return (
+                      <div
+                        key={item.id}
+                        className={`flex min-w-0 flex-col gap-2 rounded-xl border-2 px-3 py-2 ${cardTone(item)}`}
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          <AppGlyph app={item} />
+                          <span className="min-w-0">
+                            <strong className="block truncate text-sm font-semibold text-ink">{item.title}</strong>
+                            <span className="block truncate text-xs text-ink-soft">{item.description || item.id}</span>
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(item.tags || []).includes("RAG") ? (
+                            <button type="button" onClick={openKnowledge}>
+                              <LinkChip tag="Knowledge" />
+                            </button>
+                          ) : null}
+                          {(item.tags || []).includes("API") ? <LinkChip tag="API" status={item.api} /> : null}
+                          {(item.tags || []).includes("Form") ? <LinkChip tag="Form" status={item.form} /> : null}
+                          {(item.tags || []).includes("Lokal") ? <LinkChip tag="Lokal" status={item.api || item.form} /> : null}
+                          <span className="ml-auto flex gap-2">
+                            {(item.tags || []).includes("RAG") ? (
+                              <button type="button" className="text-[0.7rem] text-leaf-deep underline" onClick={insertMention}>
+                                /{item.id}
+                              </button>
+                            ) : null}
+                            {item.url ? (
+                              <button
+                                type="button"
+                                className="text-[0.7rem] font-medium text-ink-soft hover:text-ink"
+                                onClick={() => openApp(item.url)}
+                              >
+                                Buka
+                              </button>
+                            ) : null}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
           </div>
         ) : (
-          <div className="w-full px-4 py-6 sm:px-6 lg:px-10 xl:px-14">
-          <div className="grid w-full max-w-5xl grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
-            <div className="min-w-0 space-y-5">
+          <div className="w-full px-4 py-6 sm:px-6">
+          <div className={`${chatFrame} items-start`}>
+            <div className="min-w-0 flex-1 space-y-5">
               {messages.map((item, index) => {
                 if (item.role === "assistant" && !item.pending && !presentReply(item.content) && !item.action) return null;
                 const priorUser = [...messages.slice(0, index)].reverse().find((row) => row.role === "user");
                 if (item.role === "user") {
                   return (
                     <div key={`${item.role}-${index}`} className="flex justify-end">
-                      <div className="max-w-[min(100%,28rem)] rounded-2xl bg-leaf/10 px-3.5 py-2 text-sm text-ink">
+                      <div className="max-w-[min(100%,32rem)] rounded-2xl bg-leaf/10 px-3.5 py-2 text-sm text-ink">
                         {item.content}
                       </div>
                     </div>
@@ -657,7 +880,7 @@ export default function PlaygroundPage() {
                 }
                 return (
                   <div key={`${item.role}-${index}`} className="min-w-0">
-                    <div className="mb-2 flex items-center justify-end gap-1">
+                    <div className="mb-1 flex items-center gap-1">
                       {!item.pending ? (
                         <DislikeBlock
                           question={String(priorUser?.content || "")}
@@ -716,6 +939,27 @@ export default function PlaygroundPage() {
                             }}
                           />
                         ) : null}
+                        {item.action?.kind === "usage_recap_form" ? (
+                          <UsageRecapForm
+                            action={item.action}
+                            disabled={busy}
+                            sessionId={sessionId}
+                            onOutcome={(result) => {
+                              setMessages((rows) => [
+                                ...rows,
+                                {
+                                  role: "assistant",
+                                  content: result?.message || (result?.ok ? "Rekap penggunaan aplikasi sudah siap." : "Rekap penggunaan aplikasi gagal disiapkan."),
+                                  action: result?.ok ? result.action : undefined,
+                                },
+                              ]);
+                            }}
+                          />
+                        ) : null}
+                        {item.action?.kind === "usage_recap_ready" ? <RecapReady action={item.action} /> : null}
+                        {item.action?.kind === "taxsync_form" ? (
+                          <TaxSyncForm action={item.action} disabled={busy} />
+                        ) : null}
                       </>
                     )}
                     {item.pending && String(item.content || "").trim() ? <span className="caret" /> : null}
@@ -726,31 +970,40 @@ export default function PlaygroundPage() {
                 );
               })}
             </div>
-            <aside className="hidden lg:block">
-              <div className="sticky top-4">
-                <ToolSourcePanel rows={sourceRows} apps={apps} live={busy} onOpen={openApp} />
-              </div>
-            </aside>
+            {showSources ? (
+              <aside className="hidden w-72 shrink-0 lg:block">
+                <div className="sticky top-4">
+                  <ToolSourcePanel rows={sourceRows} apps={apps} live={busy} onOpen={openApp} />
+                </div>
+              </aside>
+            ) : null}
           </div>
           </div>
         )}
+        {jumpLatest ? (
+          <button
+            type="button"
+            className="thread-jump"
+            onClick={() => {
+              stickBottom.current = true;
+              holdScroll.current = false;
+              followThread();
+            }}
+          >
+            Pesan terbaru
+          </button>
+        ) : null}
       </div>
-      <div className={`relative z-20 shrink-0 border-t border-leaf/10 bg-paper/90 py-3${empty ? " px-4" : " px-4 sm:px-6 lg:px-10 xl:px-14"}`}>
+      <div className="composer-dock relative z-20 shrink-0 px-4 py-3 sm:px-6">
         {error ? (
-          <div className={`mb-2 rounded-lg border border-accent/30 bg-white px-3 py-2 text-sm text-accent${empty ? " mx-auto max-w-2xl" : " max-w-5xl"}`}>
+          <div className={`mb-2 rounded-lg border border-accent/30 bg-white px-3 py-2 text-sm text-accent ${empty ? "mx-auto max-w-3xl" : chatFrame}`}>
             {error}
           </div>
         ) : null}
         {user ? (
-          <div
-            className={
-              empty
-                ? ""
-                : "grid w-full max-w-5xl grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]"
-            }
-          >
+          <div className={empty ? "mx-auto w-full max-w-3xl" : chatFrame}>
           <form
-            className={`flex w-full flex-col gap-2 rounded-2xl border border-leaf/20 bg-white px-4 py-3 shadow-md${empty ? " mx-auto max-w-2xl" : ""}`}
+            className="composer-shell flex min-w-0 flex-1 flex-col gap-3"
             onSubmit={onSubmit}
           >
             {pinned ? (
@@ -761,28 +1014,53 @@ export default function PlaygroundPage() {
                 </button>
               </div>
             ) : null}
-            {canSelectModel ? (
-              <label className="flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                <span>Mode</span>
-                <select
-                  className="rounded-md border border-leaf/20 bg-white px-2 py-1 text-sm text-ink"
-                  value={modelMode}
-                  disabled={busy}
-                  title={modelModes.find((mode) => mode.id === modelMode)?.description || ""}
-                  onChange={(event) => setModelMode(event.target.value)}
-                >
-                  {modelModes.map((mode) => (
-                    <option
-                      key={mode.id}
-                      value={mode.id}
-                      disabled={mode.available === false}
-                      title={mode.description}
+            {showHintToggle ? (
+              <button
+                type="button"
+                className="composer-hint-toggle"
+                aria-expanded={hintsOpen}
+                onClick={() => setHintsOpen((open) => !open)}
+              >
+                <span>Saran pertanyaan</span>
+                <span>{hintsOpen ? "Tutup" : `${composerHints.length} saran · lengkap dengan aplikasi`}</span>
+              </button>
+            ) : null}
+            {showComposerHints ? (
+              <div className="composer-hints">
+                <div className="mb-2 flex items-baseline justify-between gap-3">
+                  <p className="m-0 text-[0.68rem] font-bold tracking-[0.14em] text-ink-soft uppercase">
+                    {input.trim() ? "Aplikasi yang kena" : "Saran pertanyaan"}
+                  </p>
+                  <p className="m-0 text-[0.68rem] text-ink-soft">
+                    {composerHints.length} saran · klik untuk isi
+                  </p>
+                </div>
+                <div className="composer-hint-row">
+                  {composerHints.map((hint) => (
+                    <button
+                      key={`${hint.appId}-${hint.text}`}
+                      type="button"
+                      className="composer-hint"
+                      aria-pressed={input.trim() === hint.text}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setInput(hint.text);
+                        setHintsOpen(false);
+                        requestAnimationFrame(() => {
+                          const el = box.current;
+                          if (!el) return;
+                          el.focus();
+                          el.style.height = "auto";
+                          el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+                        });
+                      }}
                     >
-                      {mode.model ? `${mode.label} · ${mode.model}` : mode.label}
-                    </option>
+                      <span className="composer-hint-text">{hint.text}</span>
+                      <span className="composer-hint-app">{hint.app}</span>
+                    </button>
                   ))}
-                </select>
-              </label>
+                </div>
+              </div>
             ) : null}
             {mention ? (
               <ul
@@ -809,7 +1087,7 @@ export default function PlaygroundPage() {
                         }}
                       >
                         <span className="font-medium text-ink">{app.title || app.id}</span>
-                        <span className="text-xs text-ink-soft">@{app.id}</span>
+                        <span className="text-xs text-ink-soft">/{app.id}</span>
                       </button>
                     </li>
                   ))
@@ -818,16 +1096,17 @@ export default function PlaygroundPage() {
                 )}
               </ul>
             ) : null}
-            <div className="flex min-w-0 items-end gap-2">
+            <div className="composer-field">
               <textarea
                 ref={box}
                 rows={1}
                 value={input}
-                placeholder="Tanya stok, harga, piutang. Ketik @ untuk pilih ruang"
-                className="max-h-40 min-h-11 flex-1 resize-none border-0 bg-transparent py-2 text-sm text-ink outline-none"
+                placeholder="Tanya staf: rekap, faktur, claim, stok, sales order. Ketik / untuk pilih ruang"
+                className="max-h-40 min-h-12 flex-1 resize-none border-0 bg-transparent py-2 text-[0.95rem] text-ink outline-none"
                 onChange={(event) => {
                   const text = event.target.value;
                   setInput(text);
+                  if (text.trim()) setHintsOpen(false);
                   event.target.style.height = "auto";
                   event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px`;
                   refreshMention(text, event.target.selectionStart ?? text.length);
@@ -869,7 +1148,7 @@ export default function PlaygroundPage() {
               />
               {busy ? (
                 <button
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-accent text-white"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-accent text-white shadow-sm"
                   type="button"
                   onClick={() => abortRef.current?.abort()}
                   aria-label="Berhenti"
@@ -878,7 +1157,7 @@ export default function PlaygroundPage() {
                 </button>
               ) : (
                 <button
-                  className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-leaf text-white disabled:opacity-40"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-leaf text-white shadow-[0_8px_18px_rgba(44,57,142,0.28)] disabled:opacity-40"
                   type="submit"
                   disabled={!input.trim()}
                   aria-label="Kirim"
@@ -896,8 +1175,34 @@ export default function PlaygroundPage() {
                 </button>
               )}
             </div>
+            {canSelectModel ? (
+              <label className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-ink-soft">
+                <span className="hidden sm:inline">Enter kirim · Shift+Enter baris baru</span>
+                <span className="ml-auto flex items-center gap-2">
+                <span>Mode</span>
+                <select
+                  className="rounded-full border border-leaf/15 bg-white/80 px-2.5 py-1 text-sm text-ink"
+                  value={modelMode}
+                  disabled={busy}
+                  title={modelModes.find((mode) => mode.id === modelMode)?.description || ""}
+                  onChange={(event) => setModelMode(event.target.value)}
+                >
+                  {modelModes.map((mode) => (
+                    <option
+                      key={mode.id}
+                      value={mode.id}
+                      disabled={mode.available === false}
+                      title={mode.description}
+                    >
+                      {mode.model ? `${mode.label} · ${mode.model}` : mode.label}
+                    </option>
+                  ))}
+                </select>
+                </span>
+              </label>
+            ) : null}
           </form>
-          {empty ? null : <div className="hidden lg:block" aria-hidden="true" />}
+          {!empty && showSources ? <div className="hidden w-72 shrink-0 lg:block" aria-hidden="true" /> : null}
           </div>
         ) : (
           <button

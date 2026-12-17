@@ -17,7 +17,7 @@ def postgres_test_db(monkeypatch):
     with connect() as conn:
         conn.execute(
             """
-            truncate table sessions, staff, rooms, knowledge_docs, feedback, app_setting
+            truncate table ai_usage, sessions, staff, rooms, room_tombstones, knowledge_docs, feedback, app_setting
             restart identity cascade
             """
         )

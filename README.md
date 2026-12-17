@@ -26,7 +26,7 @@ Staff UI ──► NexusCore (FastAPI)
                 ├─► Qdrant                      Knowledge retrieval
                 ├─► Postgres                    sessions + Knowledge metadata
                 └─► HTTP tools
-                      ├─ MIDCSI Hub  (NAV / SOAP / REST)
+                      ├─ MIDCSI       (NAV / SOAP / REST)
                       └─ Petty Cash  (Nest)
 ```
 
@@ -42,7 +42,7 @@ Staff UI ──► NexusCore (FastAPI)
 | **Guardrails** | Capability answers, empty-tool handling, sales-order draft UX, anti markup leaks. |
 | **LDAP / AD auth** | Real enterprise identity — bind against Active Directory, JWT sessions in Postgres. |
 | **Deploy isolation** | AI host ≠ Hub host. Separate PM2 process, separate rsync, assert script to prove it. |
-| **RAG that stays honest** | Qdrant for Knowledge; stock/price/customer truth still comes from Hub tools. |
+| **RAG that stays honest** | Qdrant for Knowledge; stock/price/customer truth still comes from MIDCSI tools. |
 
 ---
 
@@ -64,19 +64,19 @@ NexusCore/
 ### Backend (`backend-nexuscore`)
 
 - **FastAPI** orchestration: `run_turn` selects tools, calls the LLM, dispatches HTTP tools, streams results.
-- **Staff door**: LDAP login, org list, JWT sessions — owned here, not by the Hub.
+- **Staff door**: LDAP login, org list, JWT sessions, staff app catalog (`recommend_apps`) — owned here, not by MIDCSI.
 - **Knowledge**: Postgres metadata + Qdrant vectors (`hub_knowledge` collection).
-- **Tool client**: typed HTTP calls to enabled apps (`midcsi`, `petty-cash`, …).
+- **Tool client**: typed HTTP calls to enabled apps (`midcsi`, `petty-cash`, …) plus local catalog/Knowledge tools.
 - **Deps probe**: `/v1/deps` reports which apps are wired vs registered-but-disabled.
 
 ### Frontend (`frontend-nexuscore`)
 
 - React 19 + Vite + Zustand staff UI.
-- Chat with streaming replies, Knowledge base rooms, agent settings, sales-order draft confirmation (human still presses **Kirim** — Hub writes to NAV).
+- Chat with streaming replies, Knowledge base rooms, Daftar Ruang catalog, agent settings, sales-order draft confirmation (human still presses **Kirim** — MIDCSI writes to NAV).
 
 ### Hard boundaries
 
-- NexusCore **does not** import Hub routes or Hub Mongo.
+- NexusCore **does not** import MIDCSI routes or MIDCSI Mongo.
 - MIDCSI is **one HTTP tool surface** (`MIDCSI_BASE_URL`).
 - Service auth uses `X-AI-Service-Key` — never shop Integration keys (`CSIOPEN_…`).
 
@@ -114,6 +114,15 @@ pnpm install
 pnpm dev               # :5173
 ```
 
+Keep the local stack running with PM2:
+
+```bash
+pm2 start ecosystem.config.cjs
+pm2 save
+```
+
+`nexuscore-api` starts Postgres `:5433` and Qdrant if they are down, then uvicorn `:8000`. `nexuscore-ui` serves Vite on `:5173`. After reboot, user cron runs `scripts/pm2-nexuscore-boot.sh`.
+
 ### Core endpoints
 
 | Method | Path | Purpose |
@@ -122,6 +131,7 @@ pnpm dev               # :5173
 | `POST` | `/api/v1/agent/chat` | Staff SSE chat |
 | `POST` | `/v1/turn/stream` | Low-level agent turn (SSE) |
 | `POST` | `/v1/retrieve` | Embed + Qdrant Knowledge search |
+| `GET` | `/api/v1/catalog/apps` | Staff app catalog |
 | `GET` | `/v1/apps` | Tool catalog |
 | `GET` | `/v1/deps` | Wired apps / LLM / Qdrant probe |
 | `GET` | `/health` | Lightweight liveness for PM2 |
@@ -131,9 +141,9 @@ pnpm dev               # :5173
 ## Design principles
 
 1. **Tools over memory** — operational facts come from live APIs, not vibes.
-2. **Human confirmation for writes** — draft in chat; Hub endpoints perform the write.
-3. **Process isolation** — AI deploy never restarts the Hub Node process.
-4. **Least privilege between hosts** — Hub and NexusCore share a service key, not a database.
+2. **Human confirmation for writes** — draft in chat; MIDCSI endpoints perform the write.
+3. **Process isolation** — AI deploy never restarts the MIDCSI Node process.
+4. **Least privilege between hosts** — MIDCSI and NexusCore share a service key, not a database.
 5. **Catalog as code** — enabling an app is a registry + env change, not a rewrite.
 
 ---

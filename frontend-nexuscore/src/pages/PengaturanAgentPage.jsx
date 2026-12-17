@@ -154,7 +154,7 @@ export default function PengaturanAgentPage() {
         <h1 className="text-xl font-semibold tracking-tight">Pengaturan agent</h1>
         <p className="mt-1 text-sm text-ink-soft">
           Model copilot staf. Kosong berarti ikut .env. Daftar key CSIOPEN_ dan SOAP ada di konsol
-          developer MIDCSI, bukan di NexusCore.
+          developer MIDCSI, bukan di CSI BOT.
         </p>
       </header>
 
@@ -262,7 +262,7 @@ export default function PengaturanAgentPage() {
       <section className="mt-10">
         <h2 className="text-base font-semibold tracking-tight">Status tool</h2>
         <p className="mt-1 text-sm text-ink-soft">
-          Probe HTTP katalog + Qdrant lewat Hub. Bukan daftar key CSIOPEN_. Cache ~30 detik.
+          Probe tool HTTP aplikasi terdaftar + Qdrant dari CSI BOT. Bukan daftar key CSIOPEN_. Cache ~30 detik.
         </p>
         {depsError && <p className="mt-2 text-sm text-accent">{depsError}</p>}
         {deps && (

@@ -149,6 +149,16 @@ def list_sessions(staff_id: str) -> list[dict]:
     ]
 
 
+def append_session_message(staff_id: str, session_id: str, message: dict) -> dict | None:
+    row = get_session(staff_id, session_id)
+    if not row:
+        return None
+    messages = list(row["messages"])
+    messages.append(message)
+    save_session(staff_id, row["sessionId"], row["title"], row["modelMode"], messages)
+    return get_session(staff_id, session_id)
+
+
 def get_session(staff_id: str, session_id: str) -> dict | None:
     staff_pk = _staff_id(staff_id)
     sid = _staff_id(session_id)

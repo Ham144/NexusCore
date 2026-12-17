@@ -132,3 +132,40 @@ def test_staff_login_uses_postgres_not_midcsi(monkeypatch):
     )
     assert down.status_code == 502
     assert "MIDCSI" in down.json()["message"]
+
+    async def fake_recap(settings, start, until, apps):
+        assert start == "2026-11-01"
+        assert apps == ["invoice CSI"]
+        return b"PK\x03\x04excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "rekap-penggunaan.xlsx"
+
+    monkeypatch.setattr("app.staff_door.download_recap", fake_recap)
+    sid = staff_store.save_session(body["data"]["_id"], None, "rekap", "pas", [
+        {"role": "user", "content": "rekap invoice CSI"},
+        {"role": "assistant", "content": "Form rekap ada di kartu."},
+    ])
+    recap = client.post(
+        "/api/v1/app-forms/recap",
+        headers=headers,
+        json={"from": "2026-11-01", "until": "2026-11-30", "apps": ["invoice CSI"], "sessionId": sid},
+    )
+    assert recap.status_code == 200
+    payload = recap.json()
+    assert payload["ok"] is True
+    assert payload["filename"] == "rekap-penggunaan.xlsx"
+    assert "sudah siap" in payload["message"]
+    assert payload["action"]["kind"] == "usage_recap_ready"
+    stored = client.get(f"/api/v1/agent/sessions/{sid}", headers=headers).json()["messages"]
+    assert stored[-1]["role"] == "assistant"
+    assert stored[-1]["action"]["downloadId"] == payload["downloadId"]
+    file_res = client.get(f"/api/v1/app-forms/recap/{payload['downloadId']}", headers=headers)
+    assert file_res.status_code == 200
+    assert file_res.content.startswith(b"PK")
+    assert "rekap-penggunaan.xlsx" in file_res.headers.get("content-disposition", "")
+    missing = client.get("/api/v1/app-forms/recap/" + ("a" * 32), headers=headers)
+    assert missing.status_code == 404
+    bad = client.post(
+        "/api/v1/app-forms/recap",
+        headers=headers,
+        json={"from": "2026-11-01", "until": "2026-11-30", "apps": []},
+    )
+    assert bad.status_code == 400

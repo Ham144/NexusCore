@@ -63,22 +63,46 @@ def knowledge_rooms(rows: list[dict]) -> tuple[bool, list[dict]]:
     return len(close) >= 2, rooms
 
 
+def knowledge_tutorials_ambiguous(rows: list[dict]) -> bool:
+    slugs = []
+    for row in rows:
+        if str(row.get("sourceKind") or "") != "pdf-tutorial":
+            continue
+        slug = str(row.get("slug") or "").strip()
+        if slug and slug not in slugs:
+            slugs.append(slug)
+    return len(slugs) >= 2
+
+
 def knowledge_from_retrieve(result: RetrieveResponse, q: str) -> dict:
     data = [row.model_dump(by_alias=True) for row in result.data]
-    ambiguous, rooms = knowledge_rooms(data)
-    note = (
-        "Beberapa ruang Knowledge cocok. Jangan gabungkan prosedur. Sebutkan ruang itu dan minta staf pilih dengan @id."
-        if ambiguous
-        else result.note
-    )
+    room_ambiguous, rooms = knowledge_rooms(data)
+    tutorial_ambiguous = knowledge_tutorials_ambiguous(data)
+    ambiguous = room_ambiguous or tutorial_ambiguous
+    if tutorial_ambiguous:
+        note = "Beberapa IK tutorial cocok. Jangan gabungkan prosedur. Sebutkan judul IK itu dan minta staf pilih."
+    elif room_ambiguous:
+        note = "Beberapa ruang Knowledge cocok. Jangan gabungkan prosedur. Sebutkan ruang itu dan minta staf pilih dengan /id."
+    else:
+        note = result.note
     return {
         "query": q,
         "mode": result.mode,
         "data": data,
         "rooms": rooms,
         "ambiguous": ambiguous,
+        "tutorialAmbiguous": tutorial_ambiguous,
         "note": note,
     }
+
+
+def execute_local_catalog(args: dict[str, Any]) -> dict:
+    from app.catalog import recommend_apps
+
+    try:
+        return recommend_apps(args)
+    except Exception as exc:
+        return {"error": "katalog aplikasi tidak tersedia", "detail": exc.__class__.__name__}
 
 
 def execute_local_knowledge(settings: Settings, args: dict[str, Any], visibility: str | None) -> dict:
@@ -86,5 +110,10 @@ def execute_local_knowledge(settings: Settings, args: dict[str, Any], visibility
     app_id = str(args.get("appId") or args.get("app_id") or "").strip()
     if len(q) < 2:
         return {"error": "q minimal 2 karakter"}
+    if app_id:
+        from app.knowledge_store import room_is_active
+
+        if not room_is_active(app_id):
+            return {"error": "ruang tidak aktif atau sudah dihapus"}
     result = retrieve(settings, q, top_k=settings.top_k, visibility=visibility, app_id=app_id or None)
     return knowledge_from_retrieve(result, q)

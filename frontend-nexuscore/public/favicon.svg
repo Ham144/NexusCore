@@ -1,4 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="8" fill="#2c398e"/>
-  <path fill="#f4f6fb" d="M9 8h5.2l1.8 8.2L17.8 8H23v16h-3.6v-9.4L17.6 24h-3.2L12.6 14.6V24H9V8z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="CSI BOT">
+  <defs>
+    <linearGradient id="csi-bot-bg" x1="10" y1="4" x2="56" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3c4baa"/>
+      <stop offset="1" stop-color="#1c2770"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#csi-bot-bg)"/>
+  <path
+    d="M43.2 18.6A17.2 17.2 0 1 0 43.2 45.4"
+    fill="none"
+    stroke="#f4f6fb"
+    stroke-width="5.6"
+    stroke-linecap="round"
+  />
+  <path d="M25.4 24.2 31.6 32 25.4 39.8M31.6 32h9.2" fill="none" stroke="#c5cce8" stroke-width="1.6" stroke-linecap="round"/>
+  <circle cx="25.4" cy="24.2" r="2.15" fill="#e7ebf7"/>
+  <circle cx="25.4" cy="39.8" r="2.15" fill="#e7ebf7"/>
+  <circle cx="40.8" cy="32" r="2.15" fill="#e7ebf7"/>
+  <circle cx="31.6" cy="32" r="4.15" fill="#d04445"/>
 </svg>

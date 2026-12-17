@@ -1,6 +1,6 @@
 # NexusCore
 
-Copilot staf. Login LDAP, sesi, dan Knowledge ada di Postgres NexusCore (`DATABASE_URL`). MIDCSI hanya tool HTTP lewat `MIDCSI_BASE_URL`. Proses ini tidak mengimpor route atau database Hub. Tombol Kirim hanya meneruskan `POST /api/v1/salesOrder/new` ke MIDCSI.
+Copilot staf. Login LDAP, sesi, katalog aplikasi, dan Knowledge ada di Postgres NexusCore (`DATABASE_URL`). Setiap aplikasi adalah tool HTTP dengan env sendiri (`MIDCSI_BASE_URL`, `PETTY_CASH_BASE_URL`, `SBIT_BASE_URL`, dan seterusnya). URL kosong tidak dialihkan ke MIDCSI. Proses ini tidak mengimpor route atau database MIDCSI. Tombol Kirim hanya meneruskan `POST /api/v1/salesOrder/new` ke MIDCSI.
 
 ```bash
 # sekali: python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
@@ -15,8 +15,8 @@ npm run dev
 | GET | `/api/org/getAllOrg` | Organisasi tetap NexusCore |
 | POST | `/api/auth/login/ldap` | Bind Active Directory, sesi di Postgres |
 | POST | `/api/v1/agent/chat` | SSE chat staf |
-| GET | `/api/v1/hub/apps` | Ruang Knowledge |
-| POST | `/api/v1/salesOrder/new` | Teruskan ke MIDCSI. Gagal jika Hub mati |
+| GET | `/api/v1/catalog/apps` | Katalog aplikasi dan ruang Knowledge |
+| POST | `/api/v1/salesOrder/new` | Teruskan ke MIDCSI. Gagal jika MIDCSI mati |
 | GET | `/health` | Qdrant + LLM key (ringan, PM2) |
 | GET | `/v1/deps` | Probe app HTTP + Qdrant + LLM (header `X-AI-Service-Key`, cache 30s) |
 | GET | `/v1/apps` | Katalog tool |
@@ -26,4 +26,4 @@ npm run dev
 
 Rahasia proses: header `X-AI-Service-Key` = `AI_SERVICE_KEY`. Bukan `CSIOPEN_` Integrasi.
 
-Enabled sekarang: `midcsi`, `petty-cash`, `csi-hub` (Knowledge Qdrant). App `enabled: false` di `/v1/deps` = `not_wired`.
+Katalog aplikasi (`recommend_apps`) dan Knowledge hidup di proses ini. App `enabled: false` di `/v1/deps` = `not_wired`.

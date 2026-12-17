@@ -21,6 +21,7 @@ frontend-nexuscore/dist/
 # Qdrant / runtime data
 data/qdrant/**
 !data/qdrant/.gitkeep
+data/postgres/
 
 # OS / editor
 .DS_Store

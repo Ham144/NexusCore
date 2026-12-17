@@ -7,9 +7,9 @@ const apps = [
   { id: "invoice-ril", title: "invoice RIL" },
 ];
 
-test("hub_apps menampilkan aplikasi ter-rank, bukan kartu MIDCSI", () => {
-  assert.equal(sourceLine({ name: "hub_apps", appId: "invoice-ril", scope: "catalog" }, apps), "invoice RIL");
-  assert.notEqual(sourceLine({ name: "hub_apps", appId: "invoice-ril", scope: "catalog" }, apps), "MIDCSI (WEB APP SAAT INI)");
+test("recommend_apps menampilkan aplikasi ter-rank, bukan kartu MIDCSI", () => {
+  assert.equal(sourceLine({ name: "recommend_apps", appId: "invoice-ril", scope: "catalog" }, apps), "invoice RIL");
+  assert.notEqual(sourceLine({ name: "recommend_apps", appId: "invoice-ril", scope: "catalog" }, apps), "MIDCSI (WEB APP SAAT INI)");
 });
 
 test("search_knowledge memakai ruang dokumen", () => {

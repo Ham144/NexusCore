@@ -12,5 +12,5 @@ export function sourceLine(row, apps = []) {
     if (!row.appId) return "Knowledge Base · ruang belum dipilih";
     return `Knowledge Base · ${app?.title || row.appId}`;
   }
-  return app?.title || row?.appId || "Hub";
+  return app?.title || row?.appId || "CSI BOT";
 }

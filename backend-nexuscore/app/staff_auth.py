@@ -25,7 +25,7 @@ def _unb64(text: str) -> bytes:
 
 def sign_jwt(payload: dict, secret: str, ttl: int) -> str:
     if not secret:
-        raise HTTPException(status_code=500, detail="JWT_SECRET kosong di env NexusCore")
+        raise HTTPException(status_code=500, detail="JWT_SECRET kosong di env CSI BOT")
     header = _b64(json.dumps({"alg": "HS256", "typ": "JWT"}).encode())
     body = {**payload, "exp": int(time.time()) + ttl}
     chunk = _b64(json.dumps(body, separators=(",", ":")).encode())

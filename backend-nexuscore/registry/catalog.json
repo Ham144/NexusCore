@@ -2,19 +2,19 @@
   "apps": [
     {
       "id": "midcsi",
-      "title": "MIDCSI SOAP microsoft NAV center",
+      "title": "MIDCSI SOAP dan NAV",
       "enabled": true,
       "base_url_env": "MIDCSI_BASE_URL",
-      "default_base_url": "http://127.0.0.1:7047",
+      "default_base_url": "http://192.168.169.3:7047",
       "wave": 0,
-      "note": "Penyedia REST #1. CRUD tetap di Node Hub; agen hanya HTTP.",
+      "note": "Tool HTTP SOAP/NAV. Bukan aplikasi utama CSI WORK.",
       "tools": [
         {
           "name": "search_products",
           "kind": "http",
           "method": "POST",
           "path": "/api/v1/apps/midcsi/tools/search_products",
-          "description": "Query produk Hub (bukan Mongo mentah). searchKey nama/nomor/barcode. no = SKU. sortBy Web atau kode lokasi. view stock untuk stok per gudang.",
+          "description": "Stok, harga, dan daftar produk live NAV. Bukan midcsi_data_query dan bukan salinan Mongo. searchKey = nama, nomor, atau barcode, bukan kalimat. no = SKU. sortBy Web atau kode lokasi (PLUIT, MNG2) plus sortDir. view stock untuk stok per gudang.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -33,7 +33,7 @@
           "kind": "http",
           "method": "POST",
           "path": "/api/v1/apps/midcsi/tools/product_availability",
-          "description": "Ketersediaan kasar: available atau unavailable. Jangan menyebut angka stok.",
+          "description": "Ketersediaan kasar live NAV: available atau unavailable. Jangan menyebut angka stok. Bukan midcsi_data_query.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -48,7 +48,7 @@
           "kind": "http",
           "method": "POST",
           "path": "/api/v1/apps/midcsi/tools/product_detail",
-          "description": "Detail satu SKU. Wajib no.",
+          "description": "Detail satu SKU live NAV. Wajib no. Bukan midcsi_data_query.",
           "parameters": {
             "type": "object",
             "properties": { "no": { "type": "string" }, "organization": { "type": "string", "enum": ["csi", "ril"] } },
@@ -60,7 +60,7 @@
           "kind": "http",
           "method": "POST",
           "path": "/api/v1/apps/midcsi/tools/stock_by_location",
-          "description": "Stok per lokasi untuk satu nomor item. MNG2 adalah Mangga Dua.",
+          "description": "Stok per lokasi live NAV untuk satu nomor item. Wajib no. MNG2 adalah Mangga Dua. Bukan midcsi_data_query.",
           "parameters": {
             "type": "object",
             "properties": { "no": { "type": "string" }, "organization": { "type": "string", "enum": ["csi", "ril"] } },
@@ -72,7 +72,7 @@
           "kind": "http",
           "method": "POST",
           "path": "/api/v1/apps/midcsi/tools/customer_lookup",
-          "description": "Master customer toko NAV (nomor/nama/kota). Bukan email/NPWP dari Knowledge CSV — itu search_knowledge. Piutang: overdue_lookup.",
+          "description": "Master customer toko NAV: nomor, nama, atau kota. Email, NPWP, dan sheet Knowledge memakai search_knowledge, bukan tool ini. Customer faktur pajak, NIK 16 digit, dan email blast faktur: katalog TaxSync, bukan tool ini. Piutang: overdue_lookup. Bukan midcsi_data_query untuk data live.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -101,7 +101,7 @@
           "kind": "http",
           "method": "POST",
           "path": "/api/v1/apps/midcsi/tools/sales_orders",
-          "description": "Cari SO Hub dan status NAV. query CSI-… atau SO/…. liveStatus untuk picking/DO/invoice.",
+          "description": "Cari sales order MIDCSI dan status NAV. query CSI-… atau SO/…. liveStatus untuk picking/DO/invoice. Laporan siapa memakai aplikasi: katalog Rekap penggunaan aplikasi, bukan tool ini.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -140,27 +140,12 @@
           "parameters": { "type": "object", "properties": {} }
         },
         {
-          "name": "hub_apps",
+          "name": "midcsi_data_query",
           "kind": "http",
           "method": "POST",
-          "path": "/api/v1/apps/midcsi/tools/hub_apps",
-          "description": "Rekomendasi aplikasi dari katalog Hub. Salin field title.",
-          "parameters": {
-            "type": "object",
-            "properties": {
-              "query": { "type": "string" },
-              "role": { "type": "string" },
-              "limit": { "type": "number" }
-            }
-          }
-        },
-        {
-          "name": "hub_data_query",
-          "kind": "http",
-          "method": "POST",
-          "path": "/api/v1/apps/midcsi/tools/hub_data_query",
+          "path": "/api/v1/apps/midcsi/tools/midcsi_data_query",
           "timeout_ms": 12000,
-          "description": "Text-to-Mongo Level B baca allowlist. mode find|aggregate|lines. includeCustomer, unwindLines, between, metrics count|sum|avg|min|max. Bukan shell bebas, bukan tulis, bukan NAV live. SKU/stok/draf SO tetap tool khusus.",
+          "description": "Baca salinan Mongo saja (bukan NAV live, bukan tulis, bukan petty-cash). Pakai untuk hitung, filter, atau agregat yang tidak punya tool khusus. Jangan untuk stok, harga, ketersediaan, atau lookup SKU — itu search_products, product_detail, atau stock_by_location. Jangan untuk SOP atau email/NPWP — itu search_knowledge. collection: products|customers|sales_orders|overdues|locations. mode find|aggregate|lines. filters op eq|ne|contains|gt|gte|lt|lte|in|between. includeCustomer untuk customerNo/customerName/customerCity. unwindLines atau mode lines untuk SalesLine. aggregate: groupBy + metrics count|sum|avg|min|max. Limit max 20 (lines max 40).",
           "parameters": {
             "type": "object",
             "properties": {
@@ -197,9 +182,57 @@
       "id": "s-bit",
       "title": "s-bit",
       "enabled": false,
-      "default_base_url": "http://192.168.169.3",
+      "base_url_env": "SBIT_BASE_URL",
+      "default_base_url": "http://192.168.169.4:1990",
       "wave": 1,
-      "note": "Tempat membuat SO baru. Tunggu REST + api key."
+      "note": "SFA dan pembuat SO baru. Tool baca kunjungan, put order, customer.",
+      "tools": [
+        {
+          "name": "sbit_visits",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/s-bit/tools/sbit_visits",
+          "description": "Kunjungan sales s-bit: clock-in GPS, status, customer. Hanya baca.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "requestDate": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "sbit_so_requests",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/s-bit/tools/sbit_so_requests",
+          "description": "Put order / permintaan SO dari kunjungan s-bit. Hanya baca. Tidak mengirim SO.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "customerNo": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "sbit_customer_lookup",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/s-bit/tools/sbit_customer_lookup",
+          "description": "Cari customer lokal s-bit menurut nomor atau nama. Hanya baca.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "no": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        }
+      ]
     },
     {
       "id": "petty-cash",
@@ -208,7 +241,7 @@
       "base_url_env": "PETTY_CASH_BASE_URL",
       "default_base_url": "http://192.168.169.20",
       "wave": 1,
-      "note": "Penyedia REST #2. Baca kas kecil di Nest; agen tidak POST /flow-log/new.",
+      "note": "Tool baca kas kecil di Nest. Agen tidak POST /flow-log/new.",
       "tools": [
         {
           "name": "petty_cash_warehouses",
@@ -288,47 +321,373 @@
       "id": "e-form",
       "title": "e-form",
       "enabled": false,
-      "default_base_url": "http://192.168.169.24",
+      "base_url_env": "EFORM_BASE_URL",
+      "default_base_url": "http://192.168.169.24:3000",
       "wave": 1,
-      "note": "Status approval. Tunggu REST."
+      "note": "Status approval. Tool hanya baca.",
+      "tools": [
+        {
+          "name": "eform_my_tasks",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/e-form/tools/eform_my_tasks",
+          "description": "Pengajuan e-form yang masih in-progress. Hanya baca status approval. Rekap pemakaian user e-form: katalog Rekap penggunaan aplikasi.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "eform_instance_lookup",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/e-form/tools/eform_instance_lookup",
+          "description": "Cari instance e-form menurut id, globalIndex, atau judul. Hanya baca.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "query": { "type": "string" },
+              "overallStatus": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "eform_templates",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/e-form/tools/eform_templates",
+          "description": "Daftar template form e-form. searchKey opsional.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        }
+      ]
     },
     {
       "id": "antrian",
       "title": "antrian",
       "enabled": false,
-      "default_base_url": "http://192.168.169.11",
+      "base_url_env": "ANTRIAN_BASE_URL",
+      "default_base_url": "http://192.168.169.11:3001",
       "wave": 1,
-      "note": "Antrean gudang. Tunggu REST baca."
+      "note": "Antrian gudang. Tool hanya baca.",
+      "tools": [
+        {
+          "name": "antrian_bookings",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/antrian/tools/antrian_bookings",
+          "description": "Booking antrian gudang. Filter tanggal, status, gudang. Hanya baca.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "date": { "type": "string" },
+              "status": { "type": "string" },
+              "warehouseId": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "antrian_docks",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/antrian/tools/antrian_docks",
+          "description": "Daftar dock gudang. warehouseId opsional.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "warehouseId": { "type": "string" },
+              "searchKey": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "antrian_warehouses",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/antrian/tools/antrian_warehouses",
+          "description": "Daftar gudang antrian. searchKey opsional.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        }
+      ]
     },
     {
       "id": "invoice-csi",
       "title": "invoice CSI",
       "enabled": false,
-      "default_base_url": "http://192.168.169.6",
+      "base_url_env": "INVOICE_CSI_BASE_URL",
+      "default_base_url": "http://192.168.169.6:3000",
       "wave": 2,
-      "note": "Scan invoice CSI. Baca dulu, tulis = draf."
+      "note": "Scan invoice CSI. Tool hanya baca.",
+      "tools": [
+        {
+          "name": "invoice_csi_overview",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-csi/tools/invoice_csi_overview",
+          "description": "Ringkasan scan invoice CSI: masuk, keluar, return. from/until YYYY-MM-DD. Faktur pajak: TaxSync. Siapa memakai invoice CSI: Rekap penggunaan aplikasi.",
+          "parameters": {
+            "type": "object",
+            "properties": { "from": { "type": "string" }, "until": { "type": "string" } }
+          }
+        },
+        {
+          "name": "invoice_csi_history",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-csi/tools/invoice_csi_history",
+          "description": "History scan invoice CSI. q = SKU, barcode, atau nomor dokumen.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": { "type": "string" },
+              "from": { "type": "string" },
+              "to": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "invoice_csi_documents",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-csi/tools/invoice_csi_documents",
+          "description": "Dokumen invoice CSI. searchDocument = nomor atau plat.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchDocument": { "type": "string" },
+              "from": { "type": "string" },
+              "to": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "invoice_csi_to_list",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-csi/tools/invoice_csi_to_list",
+          "description": "Daftar transfer order CSI. search nomor TO.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "search": { "type": "string" },
+              "category": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "invoice_csi_do_list",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-csi/tools/invoice_csi_do_list",
+          "description": "History delivery order CSI. category INVOICED atau SHIPMENT.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "search": { "type": "string" },
+              "category": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "invoice_csi_po_history",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-csi/tools/invoice_csi_po_history",
+          "description": "History scan purchase order CSI (serial/SKU), bukan tulis receive.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        }
+      ]
     },
     {
       "id": "invoice-ril",
       "title": "invoice RIL",
       "enabled": false,
-      "default_base_url": "http://192.168.169.8",
+      "base_url_env": "INVOICE_RIL_BASE_URL",
+      "default_base_url": "http://192.168.169.8:3000",
       "wave": 2,
-      "note": "Scan invoice RIL."
+      "note": "Scan invoice RIL. Tool hanya baca.",
+      "tools": [
+        {
+          "name": "invoice_ril_overview",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-ril/tools/invoice_ril_overview",
+          "description": "Ringkasan scan invoice RIL: masuk, keluar, return. from/until YYYY-MM-DD. Faktur pajak: TaxSync. Siapa memakai invoice RIL: Rekap penggunaan aplikasi.",
+          "parameters": {
+            "type": "object",
+            "properties": { "from": { "type": "string" }, "until": { "type": "string" } }
+          }
+        },
+        {
+          "name": "invoice_ril_history",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-ril/tools/invoice_ril_history",
+          "description": "History scan invoice RIL. q = SKU, barcode, atau nomor dokumen.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": { "type": "string" },
+              "from": { "type": "string" },
+              "to": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "invoice_ril_documents",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-ril/tools/invoice_ril_documents",
+          "description": "Dokumen invoice RIL. searchDocument = nomor atau plat.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchDocument": { "type": "string" },
+              "from": { "type": "string" },
+              "to": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "invoice_ril_to_list",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-ril/tools/invoice_ril_to_list",
+          "description": "Daftar transfer order RIL. search nomor TO.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "search": { "type": "string" },
+              "category": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "invoice_ril_do_list",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-ril/tools/invoice_ril_do_list",
+          "description": "History delivery order RIL. category INVOICED atau SHIPMENT.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "search": { "type": "string" },
+              "category": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "invoice_ril_po_history",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/invoice-ril/tools/invoice_ril_po_history",
+          "description": "History scan purchase order RIL (serial/SKU), bukan tulis receive.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "searchKey": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        }
+      ]
     },
     {
       "id": "stok-opname",
       "title": "stok opname",
       "enabled": false,
-      "default_base_url": "http://192.168.169.26",
-      "wave": 2
+      "base_url_env": "STOK_OPNAME_BASE_URL",
+      "default_base_url": "http://192.168.169.26:3000",
+      "wave": 2,
+      "note": "Hitung rak dan selisih. Tool hanya baca.",
+      "tools": [
+        {
+          "name": "opname_sessions",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/stok-opname/tools/opname_sessions",
+          "description": "Sesi stok opname yang sedang berjalan dan scan terbaru. office opsional.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "office": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "opname_selisih",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/stok-opname/tools/opname_selisih",
+          "description": "Selisih hitung stok vs NAV. status SESUAI, SELISIH, atau BELUM_COMPARE.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "office": { "type": "string" },
+              "search": { "type": "string" },
+              "status": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "opname_sku_status",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/stok-opname/tools/opname_sku_status",
+          "description": "SKU opname yang belum selesai atau semua. office opsional.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "office": { "type": "string" },
+              "mode": { "type": "string", "enum": ["unresolved", "all"] },
+              "limit": { "type": "number" }
+            }
+          }
+        }
+      ]
     },
     {
       "id": "bukti-scan",
       "title": "buktiScan",
       "enabled": false,
       "default_base_url": "http://192.168.169.27",
-      "wave": 2
+      "wave": 2,
+      "note": "Arsip bukti scan CSI. Tool live ditunda; identitas dari katalog CSI WORK."
     },
     {
       "id": "catur-pos",
@@ -336,61 +695,159 @@
       "enabled": false,
       "default_base_url": "http://8.215.63.141",
       "wave": 3,
-      "note": "Jangan Cetak Bill sampai API tanggal ISO."
+      "note": "POS event. Tool belum dipasang."
     },
     {
       "id": "csi-super-pos",
       "title": "csi super pos",
       "enabled": false,
       "default_base_url": "http://192.168.169.35",
-      "wave": 3
+      "wave": 3,
+      "note": "POS outlet. Tool ditunda."
     },
     {
       "id": "service-log-ril",
       "title": "service log RIL",
       "enabled": false,
-      "default_base_url": "http://192.168.169.44",
-      "wave": 4
+      "base_url_env": "SERVICE_LOG_BASE_URL",
+      "default_base_url": "http://192.168.169.44:3000",
+      "wave": 4,
+      "note": "Return dan service RIL. Tool hanya baca.",
+      "tools": [
+        {
+          "name": "service_returns",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/service-log-ril/tools/service_returns",
+          "description": "Daftar return/service RIL. Filter status, search TTB atau SKU.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "search": { "type": "string" },
+              "status": { "type": "string" },
+              "location": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "service_overview",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/service-log-ril/tools/service_overview",
+          "description": "Hitungan status return pada satu tanggal YYYY-MM-DD.",
+          "parameters": {
+            "type": "object",
+            "properties": { "date": { "type": "string" } }
+          }
+        },
+        {
+          "name": "service_customers",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/service-log-ril/tools/service_customers",
+          "description": "Customer service log RIL. search nomor, nama toko, atau kota.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "search": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        }
+      ]
     },
     {
       "id": "claim-service",
       "title": "claim service",
-      "enabled": false,
-      "default_base_url": "http://192.168.169.26:8080",
-      "wave": 4
-    },
-    {
-      "id": "n8n-email-formater",
-      "title": "N8N email formater",
-      "enabled": false,
-      "default_base_url": "http://192.168.169.3:5679",
-      "wave": 5,
-      "note": "Workflow, bukan CRUD."
-    },
-    {
-      "id": "n8n-penggunaan-app",
-      "title": "N8N penggunaan app",
-      "enabled": false,
-      "default_base_url": "http://192.168.169.3:5678",
-      "wave": 5
-    },
-    {
-      "id": "csi-hub",
-      "title": "csi hub",
       "enabled": true,
-      "default_base_url": "",
-      "wave": 0,
-      "note": "Knowledge RAG. Bukan app bisnis ke-17. Sumber di chat = Knowledge.",
+      "base_url_env": "CLAIM_SERVICE_BASE_URL",
+      "default_base_url": "http://192.168.169.26:8080",
+      "wave": 4,
+      "note": "Claim service produksi. Tool hanya baca, wajib service key. UI staf di :8080.",
       "tools": [
         {
-          "name": "search_knowledge",
-          "kind": "qdrant",
-          "description": "Cari Knowledge (SOP, instruksi kerja, panduan). Tanpa @id, cari semua ruang. Kalau beberapa ruang cocok, ambiguous true — jangan gabung prosedur, minta @id. Kalau staf menulis @id, isi appId itu. Bukan hub_apps, customer_lookup, atau search_products.",
+          "name": "claim_list",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/claim-service/tools/claim_list",
+          "description": "Daftar claim claim service. q = TTB, claim id, customer id, nama barang, serial, vendor, atau document no. status = current_status atau sub_status, contoh Pickup Supir, Proses WL, Proses Vendor. Filter juga vendorName, lokasiWl, pickupFrom, pickupTo YYYY-MM-DD. Bukan service_returns.",
           "parameters": {
             "type": "object",
             "properties": {
               "q": { "type": "string" },
-              "appId": { "type": "string", "description": "Opsional. Id ruang/aplikasi jika staf menulis @id." }
+              "status": { "type": "string" },
+              "vendorName": { "type": "string" },
+              "lokasiWl": { "type": "string" },
+              "pickupFrom": { "type": "string" },
+              "pickupTo": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "claim_status_summary",
+          "kind": "http",
+          "method": "POST",
+          "path": "/api/apps/claim-service/tools/claim_status_summary",
+          "description": "Ringkasan jumlah claim per current_status dan sub_status. Filter q, lokasiWl, vendorName. Pakai ini untuk pertanyaan berapa claim atau status claim.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": { "type": "string" },
+              "lokasiWl": { "type": "string" },
+              "vendorName": { "type": "string" }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "n8n-email-formater",
+      "title": "TaxSync faktur pajak",
+      "enabled": false,
+      "default_base_url": "http://192.168.169.3:5679",
+      "wave": 5,
+      "note": "TaxSync kirim faktur pajak CSI/RIL. Form chat CSI BOT. Bukan scan invoice gudang dan bukan editor n8n."
+    },
+    {
+      "id": "n8n-penggunaan-app",
+      "title": "Rekap penggunaan aplikasi",
+      "enabled": false,
+      "default_base_url": "http://192.168.169.3:5678",
+      "wave": 5,
+      "note": "Rekap aktivitas user lintas aplikasi. Staf menekan Siapkan rekap di kartu chat; file diunduh dari pesan asisten. Bukan editor n8n."
+    },
+    {
+      "id": "nexus-knowledge",
+      "title": "CSI WORK Knowledge",
+      "enabled": true,
+      "default_base_url": "",
+      "wave": 0,
+      "note": "Katalog aplikasi dan Knowledge RAG milik CSI WORK. Sumber di chat = Knowledge atau aplikasi internal.",
+      "tools": [
+        {
+          "name": "recommend_apps",
+          "kind": "catalog",
+          "description": "Rekomendasikan aplikasi internal dari katalog CSI WORK. Salin field title apa adanya. Satu pertanyaan bisa berisi beberapa kebutuhan (SO, petty cash, approval, faktur pajak, rekap pemakaian); kembalikan satu aplikasi per kebutuhan. Pakai untuk 'aplikasi apa', 'bukti scan aplikasi apaan', 'pakai aplikasi', 'kirim faktur pajak', 'rekap penggunaan aplikasi', 'frekuensi usage aplikasi'. Form rekap dan TaxSync muncul di kartu chat setelah rekomendasi. Faktur pajak: TaxSync, bukan invoice CSI/RIL scan gudang. Rekap pemakaian user: Rekap penggunaan aplikasi, bukan sales_orders atau eform_my_tasks. Jangan untuk instruksi kerja/SOP/panduan — itu search_knowledge. Jangan dipakai untuk mengisi draf SO; itu propose_sales_order. Jangan memanggil MIDCSI untuk identitas aplikasi.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "query": { "type": "string" },
+              "role": { "type": "string" },
+              "limit": { "type": "number" }
+            }
+          }
+        },
+        {
+          "name": "search_knowledge",
+          "kind": "qdrant",
+          "description": "Cari Knowledge: SOP, instruksi kerja, panduan, email, atau NPWP dari sheet. Bukan stok, harga, atau ketersediaan NAV, dan bukan midcsi_data_query. Tanpa /id, cari semua ruang. Kalau beberapa ruang cocok, jangan gabung prosedur; minta staf pilih /id. Kalau staf menulis /id, isi appId itu.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "q": { "type": "string" },
+              "appId": { "type": "string", "description": "Opsional. Id ruang/aplikasi jika staf menulis /id." }
             },
             "required": ["q"]
           }

@@ -17,6 +17,7 @@ from app.orchestrator import run_turn
 from app.registry import all_apps, enabled_apps, tool_map
 from app.retrieve import retrieve
 from app.schemas import RetrieveRequest, RetrieveResponse, TurnRequest, TurnResult
+from app.usage import record_usage
 
 app = FastAPI(
     title="NexusCore",
@@ -89,7 +90,9 @@ def list_apps():
 
 @app.post("/v1/retrieve", response_model=RetrieveResponse, dependencies=[Depends(require_key)])
 def retrieve_route(body: RetrieveRequest, settings: Settings = Depends(get_settings)):
-    return retrieve(settings, body.q, top_k=body.top_k, visibility=body.visibility)
+    result = retrieve(settings, body.q, top_k=body.top_k, visibility=body.visibility)
+    record_usage(kind="retrieve", model=settings.embedding_model, latency_ms=result.latency_ms, ok=True)
+    return result
 
 
 def _sse(event: str, data: dict) -> str:
@@ -102,6 +105,8 @@ def _turn_payload(result: TurnResult) -> dict:
         "appended": [msg.model_dump(by_alias=True) for msg in result.appended],
         "toolCallsUsed": [call.model_dump() for call in result.tool_calls_used],
         "tokensUsed": result.tokens_used,
+        "promptTokens": result.prompt_tokens,
+        "completionTokens": result.completion_tokens,
         "handoffRequested": result.handoff_requested,
         "model": result.model,
         "action": result.action,
@@ -112,7 +117,19 @@ def _turn_payload(result: TurnResult) -> dict:
 
 @app.post("/v1/turn", response_model=TurnResult, dependencies=[Depends(require_key)])
 async def turn_json(body: TurnRequest, settings: Settings = Depends(get_settings)):
-    return await run_turn(body, settings)
+    result = await run_turn(body, settings)
+    record_usage(
+        kind="turn",
+        model=result.model,
+        model_mode=body.model_mode,
+        prompt_tokens=result.prompt_tokens,
+        completion_tokens=result.completion_tokens,
+        total_tokens=result.tokens_used,
+        tools=[call.name for call in result.tool_calls_used],
+        latency_ms=result.latency_ms,
+        ok=not result.llm_error,
+    )
+    return result
 
 
 @app.post("/v1/turn/stream", dependencies=[Depends(require_key)])
@@ -125,6 +142,17 @@ async def turn_stream(body: TurnRequest, settings: Settings = Depends(get_settin
     async def run() -> None:
         try:
             result = await run_turn(body, settings, on_event=on_event)
+            record_usage(
+                kind="turn",
+                model=result.model,
+                model_mode=body.model_mode,
+                prompt_tokens=result.prompt_tokens,
+                completion_tokens=result.completion_tokens,
+                total_tokens=result.tokens_used,
+                tools=[call.name for call in result.tool_calls_used],
+                latency_ms=result.latency_ms,
+                ok=not result.llm_error,
+            )
             await queue.put(_sse("done", _turn_payload(result)))
         except Exception as exc:
             await queue.put(_sse("error", {"message": str(exc)[:300]}))

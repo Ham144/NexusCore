@@ -7,6 +7,7 @@ import LoginPage from "./pages/LoginPage";
 import PlaygroundPage from "./pages/PlaygroundPage";
 import PengaturanAgentPage from "./pages/PengaturanAgentPage";
 import MasukanChatPage from "./pages/MasukanChatPage";
+import PenggunaanAiPage from "./pages/PenggunaanAiPage";
 import { authApi } from "./api/authApi";
 import { useAuthStore } from "./store/authStore";
 
@@ -15,9 +16,9 @@ function RequireAuth({ user, children }) {
 
   return (
     <div className="panel">
-      <h2>Perlu masuk NexusCore</h2>
+      <h2>Perlu masuk CSI BOT</h2>
       <p style={{ color: "var(--ink-soft)" }}>
-        Halaman ini butuh sesi staf di NexusCore. Login LDAP dulu.
+        Halaman ini butuh sesi staf di CSI WORK. Login LDAP dulu.
       </p>
       <button className="btn" onClick={() => navigate("/login")}>
         Ke halaman login
@@ -28,10 +29,20 @@ function RequireAuth({ user, children }) {
 
 function RouteView({ path, user }) {
   if (path.startsWith("/knowledge-base") || path.startsWith("/docs") || path.startsWith("/technical")) {
-    return <KnowledgeBasePage />;
+    return (
+      <RequireAuth user={user}>
+        <KnowledgeBasePage />
+      </RequireAuth>
+    );
   }
   if (path.startsWith("/login")) return <LoginPage />;
-  if (path.startsWith("/daftar-ruang") || path.startsWith("/apps")) return <DaftarRuangPage />;
+  if (path.startsWith("/daftar-ruang") || path.startsWith("/apps")) {
+    return (
+      <RequireAuth user={user}>
+        <DaftarRuangPage />
+      </RequireAuth>
+    );
+  }
   if (path.startsWith("/pengaturan-agent") || path.startsWith("/agent/config")) {
     return (
       <RequireAuth user={user}>
@@ -46,6 +57,13 @@ function RouteView({ path, user }) {
       </RequireAuth>
     );
   }
+  if (path.startsWith("/penggunaan-ai")) {
+    return (
+      <RequireAuth user={user}>
+        <PenggunaanAiPage />
+      </RequireAuth>
+    );
+  }
   if (
     path.startsWith("/integrasi") ||
     path.startsWith("/keys") ||
@@ -55,7 +73,7 @@ function RouteView({ path, user }) {
     return (
       <div className="panel">
         <h2>Pindah ke konsol MIDCSI</h2>
-        <p className="text-ink-soft">Daftar key, Integrasi/API, dan Konfigurasi SOAP tidak di NexusCore.</p>
+        <p className="text-ink-soft">Daftar key, Integrasi/API, dan Konfigurasi SOAP tidak di CSI BOT.</p>
       </div>
     );
   }

@@ -25,7 +25,7 @@ class AppDef(BaseModel):
     id: str
     title: str
     enabled: bool = False
-    base_url_env: str = "MIDCSI_BASE_URL"
+    base_url_env: str = ""
     default_base_url: str = ""
     wave: int = 1
     note: str = ""
@@ -63,7 +63,7 @@ def get_tool(name: str) -> tuple[AppDef, ToolDef] | None:
 
 
 def specs_for_turn(requested: list[str] | None, *, strict: bool = False) -> list[dict]:
-    """Hub may send a MIDCSI subset; other enabled apps stay on the turn unless strict."""
+    """A turn may pin a MIDCSI subset; other enabled apps stay on the turn unless strict."""
     catalog = openai_tool_specs()
     if not requested:
         return catalog

@@ -24,7 +24,7 @@ def reset_deps_cache() -> None:
 
 async def default_http_get(url: str, *, headers: dict[str, str], timeout: float) -> tuple[int, str]:
     async with httpx.AsyncClient(timeout=timeout) as client:
-        response = await client.get(url, headers=headers)
+        response = await client.get(url, headers=headers, follow_redirects=True)
         return response.status_code, (response.text or "")[:240]
 
 
@@ -101,6 +101,34 @@ def _app_kind(app: AppDef) -> str:
     return "other"
 
 
+def form_probe_targets(settings: Settings) -> dict[str, list[str]]:
+    from app.app_forms import recap_form_url
+
+    recap = recap_form_url(settings)
+    tax_csi = str(getattr(settings, "taxsync_csi_url", "") or "").strip()
+    tax_ril = str(getattr(settings, "taxsync_ril_url", "") or "").strip()
+    return {
+        "n8n-penggunaan-app": [recap] if recap else [],
+        "n8n-email-formater": [url for url in (tax_csi, tax_ril) if url],
+    }
+
+
+async def probe_form(app_id: str, urls: list[str], settings: Settings, http_get: HttpGet) -> dict[str, Any]:
+    row: dict[str, Any] = {"id": app_id, "kind": "form", "enabled": True}
+    if not urls:
+        row["status"] = "down"
+        row["detail"] = "url kosong"
+        return row
+    results = [await probe_url(url, settings, http_get) for url in urls]
+    if all(item.get("status") == "ok" for item in results):
+        row["status"] = "ok"
+        return row
+    row["status"] = "down"
+    failed = next((item for item in results if item.get("status") != "ok"), results[0])
+    row["detail"] = failed.get("detail") or failed.get("status") or "down"
+    return row
+
+
 async def probe_app(app: AppDef, settings: Settings, http_get: HttpGet) -> dict[str, Any]:
     row: dict[str, Any] = {
         "id": app.id,
@@ -121,6 +149,10 @@ async def probe_app(app: AppDef, settings: Settings, http_get: HttpGet) -> dict[
         row["detail"] = "tidak ada path HTTP"
         return row
     base = resolve_base_url(app, settings)
+    if not base:
+        row["status"] = "down"
+        row["detail"] = "url kosong"
+        return row
     row.update(await probe_url(f"{base}{path}", settings, http_get))
     return row
 
@@ -139,6 +171,10 @@ async def collect_deps(
     qdrant = probe_qdrant(settings)
     llm = await probe_llm(settings, getter)
     apps = [await probe_app(app, settings, getter) for app in all_apps()]
+    forms = [
+        await probe_form(app_id, urls, settings, getter)
+        for app_id, urls in form_probe_targets(settings).items()
+    ]
     payload = {
         "ok": True,
         "cached": False,
@@ -146,6 +182,101 @@ async def collect_deps(
         "qdrant": qdrant,
         "llm": llm,
         "apps": apps,
+        "forms": forms,
     }
     _cache = (now, {**payload, "cached": True})
     return payload
+
+
+def _public_link_status(probe_status: str | None, *, enabled: bool = True) -> str:
+    if not enabled or probe_status in {"not_wired", "skip", None, ""}:
+        return "catalog"
+    if probe_status == "ok":
+        return "live"
+    return "down"
+
+
+def _has_http_tools(app) -> bool:
+    return any(tool.kind == "http" for tool in app.tools)
+
+
+async def collect_catalog_links(settings: Settings) -> dict[str, Any]:
+    from app.knowledge_store import list_rooms
+
+    deps = await collect_deps(settings)
+    qdrant_status = (deps.get("qdrant") or {}).get("status")
+    llm_status = (deps.get("llm") or {}).get("status")
+    rag_status = "live" if qdrant_status == "ok" else "down"
+    probes = {row["id"]: row for row in (deps.get("apps") or [])}
+    forms = {row["id"]: row for row in (deps.get("forms") or [])}
+    registry = {app.id: app for app in all_apps()}
+    form_ids = set(form_probe_targets(settings))
+
+    rooms = list_rooms()
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for room in rooms:
+        room_id = str(room.get("id") or "")
+        if not room_id:
+            continue
+        seen.add(room_id)
+        app = registry.get(room_id)
+        tags = ["RAG"]
+        api_status = None
+        form_status = None
+        if app and _has_http_tools(app):
+            tags.append("API")
+            probe = probes.get(room_id) or {}
+            api_status = _public_link_status(probe.get("status"), enabled=bool(app.enabled))
+        if room_id in form_ids:
+            tags.append("Form")
+            probe = forms.get(room_id) or {}
+            form_status = _public_link_status(probe.get("status"), enabled=True)
+        live = api_status == "live" or form_status == "live"
+        items.append(
+            {
+                "id": room_id,
+                "title": room.get("title") or room_id,
+                "description": room.get("description") or "",
+                "kind": room.get("kind") or "app",
+                "url": room.get("url") or "",
+                "iconUrl": room.get("iconUrl") or None,
+                "tags": tags,
+                "rag": rag_status,
+                "api": api_status,
+                "form": form_status,
+                "live": live,
+            }
+        )
+
+    for app in all_apps():
+        if app.id in seen or not _has_http_tools(app):
+            continue
+        probe = probes.get(app.id) or {}
+        api_status = _public_link_status(probe.get("status"), enabled=bool(app.enabled))
+        items.append(
+            {
+                "id": app.id,
+                "title": app.title,
+                "description": "",
+                "kind": "app",
+                "url": "",
+                "iconUrl": None,
+                "tags": ["API"],
+                "rag": None,
+                "api": api_status,
+                "live": api_status == "live",
+            }
+        )
+
+    return {
+        "system": {
+            "qdrant": "live" if qdrant_status == "ok" else "down",
+            "llm": _public_link_status(llm_status, enabled=llm_status != "skip"),
+        },
+        "local": [
+            {"id": "recommend_apps", "title": "Katalog CSI WORK", "tag": "Lokal", "status": "live"},
+            {"id": "search_knowledge", "title": "Knowledge", "tag": "Lokal", "status": rag_status},
+        ],
+        "items": items,
+    }

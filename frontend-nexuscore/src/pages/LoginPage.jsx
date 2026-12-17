@@ -3,6 +3,7 @@ import { authApi } from "../api/authApi";
 import { setAuthToken } from "../api/http";
 import { navigate } from "../lib/router.jsx";
 import { useAuthStore } from "../store/authStore";
+import Brand from "../components/Brand.jsx";
 
 const ORG_ID = "nexus";
 
@@ -38,16 +39,11 @@ export default function LoginPage() {
     <div className="login-page">
       <div className="login-card">
         <div className="login-brand">
-          <img src="/favicon.svg" alt="" width="40" height="40" />
-          <div>
-            <strong>NexusCore</strong>
-            <span>Copilot staf · LDAP</span>
-          </div>
+          <Brand markClass="h-12 w-12" />
         </div>
 
         <header className="page-head" style={{ marginBottom: "1.25rem" }}>
           <h1>Masuk</h1>
-          <p>Copilot staf: chat, Knowledge, pengaturan model. Masuk dengan LDAP.</p>
         </header>
 
         {error && <div className="alert error">{error}</div>}

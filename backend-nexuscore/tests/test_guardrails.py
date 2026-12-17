@@ -2,6 +2,7 @@ from app.retrieve import markdown_images
 from app.tools_client import knowledge_rooms
 from app.guardrails import (
     capability_reply,
+    catalog_prefetch,
     is_self_capability_question,
     knowledge_prefetch,
     looks_like_tool_markup,
@@ -68,7 +69,8 @@ def test_self_capability_question():
     assert not is_self_capability_question("apa fitur invoice RIL")
     out = capability_reply([{"name": "search_knowledge", "description": "cari SOP."}])
     assert "search_knowledge" in out
-    assert "copilot staf CSI Hub" in out
+    assert "CSI BOT" in out
+    assert "NexusCore" not in out
 
 
 def test_knowledge_prefetch_email_beats_customer_vocab():
@@ -77,7 +79,51 @@ def test_knowledge_prefetch_email_beats_customer_vocab():
     assert knowledge_prefetch("customer C110 di Jakarta") is None
     assert knowledge_prefetch("Printer E0290 acquisition_date")["q"]
     assert knowledge_prefetch("intruksi kerja Penilaian Supplier gimana")["q"]
+    assert knowledge_prefetch("cara buat purchase order NAV")["q"]
+    assert knowledge_prefetch("cara buat order NAV")["q"]
     assert knowledge_prefetch("stok kipas") is None
+    assert catalog_prefetch("bukti scan aplikasi apaan?")["query"].startswith("bukti scan")
+    assert catalog_prefetch("kirim faktur pajak CSI")["query"].startswith("kirim faktur")
+    assert catalog_prefetch("rekap penggunaan aplikasi invoice")["query"].startswith("rekap penggunaan")
+    assert catalog_prefetch("siapa memakai invoice CSI")["query"].startswith("siapa memakai")
+    assert catalog_prefetch("email blast faktur")["query"].startswith("email blast")
+    assert catalog_prefetch("saya mau tau frekuensi usage aplikasi")["query"].startswith("saya mau tau")
+    assert catalog_prefetch("stok kipas") is None
+
+
+def test_empty_knowledge_is_a_miss_and_stock_stays_on_nav():
+    from app.guardrails import (
+        claims_empty,
+        knowledge_payload_empty,
+        nav_live_product_question,
+        redirect_live_nav,
+    )
+    from app.staff_door import STAFF_PROMPT
+
+    assert knowledge_payload_empty({"mode": "empty", "data": []})
+    assert not knowledge_payload_empty({"mode": "vector", "data": [{"slug": "sop"}]})
+    assert nav_live_product_question("stok kipas di mangga dua")
+    assert nav_live_product_question("harga BF08A")
+    assert not nav_live_product_question("rata-rata harga produk")
+    assert not nav_live_product_question("berapa banyak produk stok 0")
+    assert redirect_live_nav("stok kipas", {"collection": "products"})[0] == "search_products"
+    assert redirect_live_nav("rata-rata harga produk", {"collection": "products"}) is None
+    assert claims_empty("Data tidak ditemukan.")
+    for phrase in ("search_knowledge", "search_products", "midcsi_data_query", "customer_lookup", "recommend_apps"):
+        assert phrase in STAFF_PROMPT
+    assert "Jangan pakai midcsi_data_query untuk stok atau harga live." in STAFF_PROMPT
+    assert "TaxSync" in STAFF_PROMPT
+    assert "TaxSync RIL" in STAFF_PROMPT
+    assert "rekap penggunaan aplikasi" in STAFF_PROMPT.lower()
+    assert "editor n8n" in STAFF_PROMPT
+    assert "Laporkan ke IT" in STAFF_PROMPT
+    assert "sedang tidak tersedia" in STAFF_PROMPT
+    from app.registry import get_tool
+
+    customer = get_tool("customer_lookup")
+    sales = get_tool("sales_orders")
+    assert customer and "TaxSync" in customer[1].description
+    assert sales and "Rekap penggunaan aplikasi" in sales[1].description
 
 
 def test_knowledge_rooms_marks_close_matches_ambiguous():

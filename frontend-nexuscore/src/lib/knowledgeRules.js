@@ -3,15 +3,16 @@
 export const MAX_KNOWLEDGE_CONTENT_CHARS = 80_000;
 export const MIN_KNOWLEDGE_CONTENT_CHARS = 40;
 export const MAX_KNOWLEDGE_IMPORT_BYTES = 8 * 1024 * 1024;
+export const MAX_KNOWLEDGE_BATCH_FILES = 12;
 export const TAG_OTHERS = "others";
 
 export const KNOWLEDGE_RULES = [
-  "Halaman ini korpus RAG (di-embed ke Qdrant). Data lake = penyimpanan mentah terpisah; jangan dump arsip besar ke sini.",
-  "Satu berkas = satu topik, satu ruang. Ruang dipilih manual. AI tidak menentukan ruang. Di chat, @id mengunci pencarian ke ruang itu.",
-  "Hati-hati memilih ruang. Salah ruang membuat AI menjawab dari dinding yang salah, dan fakta divisi lain bisa tercampur atau hilang.",
-  "Tabel: CSV atau markdown table. PDF tabel sering hilang header↔nilai.",
-  "XLSX belum didukung — export CSV dulu.",
-  "PDF/DOC untuk prosedur narasi. Max ~8 MB impor; konten max 80.000 karakter.",
+  "Boleh pilih beberapa berkas sekaligus. Satu berkas = satu topik.",
+  "Satu batch memakai satu ruang. Ruang dipilih manusia sebelum simpan. AI tidak menentukan ruang.",
+  "Hati-hati memilih ruang. Salah ruang membuat AI menjawab dari dinding yang salah.",
+  "Di chat, /id mengunci pencarian ke ruang itu.",
+  "Tabel: CSV atau markdown table. PDF tabel sering hilang header↔nilai. XLSX belum didukung — export CSV dulu.",
+  "PDF tutorial: satu berkas = satu jawaban utuh. Impor menyimpan teks langkah dan gambar setiap halaman. Max ~8 MB, sekitar 20 halaman, 12 berkas per batch.",
 ];
 
 const TOPIC_HINTS = [
@@ -158,10 +159,9 @@ export function isBlockedSpreadsheet(file) {
   );
 }
 
-export function validateKnowledgeDraft(draft) {
+export function validateKnowledgeContent(draft) {
   const title = String(draft?.title || "").trim();
   const content = String(draft?.content || "").trim();
-  const tags = Array.isArray(draft?.tags) ? draft.tags.filter(Boolean) : [];
   if (!title) return "Judul wajib";
   if (!content) return "Konten wajib";
   if (content.length < MIN_KNOWLEDGE_CONTENT_CHARS) {
@@ -170,9 +170,25 @@ export function validateKnowledgeDraft(draft) {
   if (content.length > MAX_KNOWLEDGE_CONTENT_CHARS) {
     return `Konten terlalu besar. Batas ${MAX_KNOWLEDGE_CONTENT_CHARS.toLocaleString("id-ID")} karakter — pecah dokumen, jangan dump massal.`;
   }
+  return "";
+}
+
+export function validateKnowledgeDraft(draft) {
+  const contentError = validateKnowledgeContent(draft);
+  if (contentError) return contentError;
   if (!draft?.appId) {
     return "Pilih satu ruang. Ruang tidak diisi otomatis.";
   }
+  return "";
+}
+
+export function validateKnowledgeBatch(drafts, appId) {
+  if (!Array.isArray(drafts) || drafts.length === 0) return "Tidak ada draf untuk disimpan";
+  for (const draft of drafts) {
+    const error = validateKnowledgeContent(draft);
+    if (error) return `${draft?.title || draft?.fileName || "Draf"}: ${error}`;
+  }
+  if (!appId) return "Pilih satu ruang untuk batch ini. Ruang tidak diisi otomatis.";
   return "";
 }
 
